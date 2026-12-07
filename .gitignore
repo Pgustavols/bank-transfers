@@ -1,0 +1,11 @@
+﻿# Segredos e arquivos locais
+.env
+*.log
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Build
+target/
