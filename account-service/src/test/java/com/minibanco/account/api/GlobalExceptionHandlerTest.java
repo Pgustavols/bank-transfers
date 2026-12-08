@@ -1,0 +1,80 @@
+package com.minibanco.account.api;
+
+import com.minibanco.account.exception.AccountNotFoundException;
+import com.minibanco.account.exception.InsufficientFundsException;
+import com.minibanco.account.exception.InvalidTransferException;
+import org.junit.jupiter.api.Test;
+import org.springframework.core.MethodParameter;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.ProblemDetail;
+import org.springframework.validation.BindingResult;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class GlobalExceptionHandlerTest {
+
+    private final GlobalExceptionHandler handler = new GlobalExceptionHandler();
+
+    @Test
+    void shouldMapAccountNotFoundTo404() {
+        ProblemDetail problem = handler.handleAccountNotFound(new AccountNotFoundException(99L));
+
+        assertEquals(404, problem.getStatus());
+        assertEquals("Account not found", problem.getTitle());
+        assertEquals(99L, problem.getProperties().get("accountId"));
+    }
+
+    @Test
+    void shouldMapInsufficientFundsTo422() {
+        ProblemDetail problem = handler.handleInsufficientFunds(
+                new InsufficientFundsException(1L, new BigDecimal("70.00"), new BigDecimal("1000.00")));
+
+        assertEquals(422, problem.getStatus());
+        assertEquals("Insufficient funds", problem.getTitle());
+        assertEquals(1L, problem.getProperties().get("accountId"));
+        assertEquals(new BigDecimal("70.00"), problem.getProperties().get("balance"));
+        assertEquals(new BigDecimal("1000.00"), problem.getProperties().get("requestedAmount"));
+    }
+
+    @Test
+    void shouldMapInvalidTransferTo422() {
+        ProblemDetail problem = handler.handleInvalidTransfer(
+                new InvalidTransferException("fromAccountId and toAccountId must be different"));
+
+        assertEquals(422, problem.getStatus());
+        assertEquals("Invalid transfer", problem.getTitle());
+    }
+
+    @Test
+    void shouldMapOptimisticLockTo409() {
+        ProblemDetail problem = handler.handleOptimisticLock(new OptimisticLockingFailureException("conflict"));
+
+        assertEquals(409, problem.getStatus());
+        assertEquals("Concurrent modification", problem.getTitle());
+    }
+
+    @Test
+    void shouldIncludeFieldErrorsOnValidationFailure() {
+        BindingResult bindingResult = mock(BindingResult.class);
+        when(bindingResult.getFieldErrors()).thenReturn(List.of(
+                new FieldError("createTransferRequest", "amount", "amount must be greater than zero")));
+        MethodArgumentNotValidException ex =
+                new MethodArgumentNotValidException(mock(MethodParameter.class), bindingResult);
+
+        ProblemDetail problem = handler.handleValidation(ex);
+
+        assertEquals(400, problem.getStatus());
+        assertEquals("Invalid request", problem.getTitle());
+        @SuppressWarnings("unchecked")
+        Map<String, String> errors = (Map<String, String>) problem.getProperties().get("errors");
+        assertEquals("amount must be greater than zero", errors.get("amount"));
+    }
+}

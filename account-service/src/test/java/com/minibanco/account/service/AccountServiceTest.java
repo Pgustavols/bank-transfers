@@ -1,6 +1,7 @@
 package com.minibanco.account.service;
 
 import com.minibanco.account.api.dto.AccountResponse;
+import com.minibanco.account.api.dto.CreateAccountRequest;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.repository.AccountRepository;
@@ -15,6 +16,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -25,6 +27,24 @@ class AccountServiceTest {
 
     @InjectMocks
     private AccountService accountService;
+
+    @Test
+    void shouldCreateAccountWithZeroBalance() {
+        when(accountRepository.save(any(Account.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        AccountResponse response = accountService.create(new CreateAccountRequest("Paulo Gustavo"));
+
+        assertEquals("Paulo Gustavo", response.holderName());
+        assertEquals(0, BigDecimal.ZERO.compareTo(response.balance()));
+    }
+
+    @Test
+    void shouldThrowWhenAccountDoesNotExist() {
+        when(accountRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThrows(AccountNotFoundException.class, () -> accountService.findById(99L));
+    }
 
     @Test
     void shouldIncreaseBalanceOnDeposit() {

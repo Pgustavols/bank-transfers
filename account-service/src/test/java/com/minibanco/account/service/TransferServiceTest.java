@@ -4,6 +4,7 @@ import com.minibanco.account.api.dto.CreateTransferRequest;
 import com.minibanco.account.api.dto.TransferResponse;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.domain.Transfer;
+import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidTransferException;
 import com.minibanco.account.repository.AccountRepository;
@@ -67,6 +68,21 @@ class TransferServiceTest {
     }
 
     @Test
+    void shouldTransferEntireBalance() {
+        Account from = accountWithBalance("From", "50.00");
+        Account to = accountWithBalance("To", "0.00");
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
+        when(accountRepository.findById(2L)).thenReturn(Optional.of(to));
+        when(transferRepository.save(any(Transfer.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        transferService.transfer(new CreateTransferRequest(1L, 2L, new BigDecimal("50.00")));
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(from.getBalance()));
+        assertEquals(0, new BigDecimal("50.00").compareTo(to.getBalance()));
+    }
+
+    @Test
     void shouldRejectTransferWithInsufficientFunds() {
         // Given: origem com 50.00 e tentativa de transferir 100.00
         Account from = accountWithBalance("From", "50.00");
@@ -88,5 +104,29 @@ class TransferServiceTest {
                 new CreateTransferRequest(1L, 1L, new BigDecimal("10.00"))));
 
         verifyNoInteractions(accountRepository, transferRepository);
+    }
+
+    @Test
+    void shouldThrowWhenSourceAccountDoesNotExist() {
+        when(accountRepository.findById(1L)).thenReturn(Optional.empty());
+
+        assertThrows(AccountNotFoundException.class, () -> transferService.transfer(
+                new CreateTransferRequest(1L, 2L, new BigDecimal("10.00"))));
+
+        verify(transferRepository, never()).save(any(Transfer.class));
+    }
+
+    @Test
+    void shouldThrowWhenTargetAccountDoesNotExist() {
+        Account from = accountWithBalance("From", "100.00");
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
+        when(accountRepository.findById(2L)).thenReturn(Optional.empty());
+
+        assertThrows(AccountNotFoundException.class, () -> transferService.transfer(
+                new CreateTransferRequest(1L, 2L, new BigDecimal("10.00"))));
+
+        verify(transferRepository, never()).save(any(Transfer.class));
+        // Origem nao pode ser debitada quando o destino nao existe
+        assertEquals(0, new BigDecimal("100.00").compareTo(from.getBalance()));
     }
 }

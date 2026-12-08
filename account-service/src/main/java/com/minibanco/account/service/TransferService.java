@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
  * Transferencia entre contas.
  *
  * <p>Debito e credito acontecem na mesma transacao: se qualquer passo falhar
- * (saldo insuficiente, conta inexistente), nada e gravado.
+ * (saldo insuficiente, conta ienxistente), nada e gravado.
  */
 @Service
 public class TransferService {
