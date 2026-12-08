@@ -48,7 +48,8 @@ public class Account {
 
     public Account(String holderName) {
         this.holderName = holderName;
-        this.balance = BigDecimal.ZERO;
+        // Escala 2 fixa: dinheiro sempre com dois centavos (0.00, nao 0)
+        this.balance = BigDecimal.ZERO.setScale(2);
         this.createdAt = Instant.now();
     }
 
