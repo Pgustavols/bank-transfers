@@ -1,5 +1,7 @@
 package com.minibanco.account.domain;
 
+import com.minibanco.account.exception.InsufficientFundsException;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -51,6 +53,33 @@ public class Account {
         // Escala 2 fixa: dinheiro sempre com dois centavos (0.00, nao 0)
         this.balance = BigDecimal.ZERO.setScale(2);
         this.createdAt = Instant.now();
+    }
+
+    /**
+     * Debita o valor da conta.
+     *
+     * <p>A regra de saldo fica no dominio, nao no controller: se nao houver
+     * saldo suficiente, lanca {@link InsufficientFundsException} e a
+     * transacao inteira e desfeita.
+     */
+    public void debit(BigDecimal amount) {
+        requirePositive(amount);
+        if (balance.compareTo(amount) < 0) {
+            throw new InsufficientFundsException(id, balance, amount);
+        }
+        this.balance = this.balance.subtract(amount);
+    }
+
+    /** Credita o valor da conta. */
+    public void credit(BigDecimal amount) {
+        requirePositive(amount);
+        this.balance = this.balance.add(amount);
+    }
+
+    private static void requirePositive(BigDecimal amount) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("amount must be greater than zero");
+        }
     }
 
     public Long getId() {

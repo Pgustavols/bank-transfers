@@ -93,8 +93,8 @@ curl http://localhost:8080/actuator/health
 Marcar cada etapa ao concluir.
 
 - [x] 1. Setup do projeto, Git e SQL Server no Docker
-- [ ] 2. Contas: entidade, migrations e CRUD
-- [ ] 3. Transferência com transação, validações e tratamento de erros
+- [x] 2. Contas: entidade, migrations e CRUD
+- [x] 3. Transferência com transação, validações e tratamento de erros
 - [ ] 4. Testes unitários
 - [ ] 5. Documentação OpenAPI/Swagger
 - [ ] 6. Kafka: publicar evento e criar o notification-service

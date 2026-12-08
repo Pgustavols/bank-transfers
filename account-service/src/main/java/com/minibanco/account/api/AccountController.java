@@ -2,6 +2,7 @@ package com.minibanco.account.api;
 
 import com.minibanco.account.api.dto.AccountResponse;
 import com.minibanco.account.api.dto.CreateAccountRequest;
+import com.minibanco.account.api.dto.DepositRequest;
 import com.minibanco.account.service.AccountService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -34,6 +35,11 @@ public class AccountController {
     @ResponseStatus(HttpStatus.CREATED)
     public AccountResponse create(@Valid @RequestBody CreateAccountRequest request) {
         return accountService.create(request);
+    }
+
+    @PostMapping("/{id}/deposits")
+    public AccountResponse deposit(@PathVariable Long id, @Valid @RequestBody DepositRequest request) {
+        return accountService.deposit(id, request.amount());
     }
 
     @GetMapping("/{id}")

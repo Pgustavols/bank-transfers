@@ -3,12 +3,12 @@ package com.minibanco.account.service;
 import com.minibanco.account.api.dto.AccountResponse;
 import com.minibanco.account.api.dto.CreateAccountRequest;
 import com.minibanco.account.domain.Account;
+import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.repository.AccountRepository;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -32,6 +32,14 @@ public class AccountService {
         return AccountResponse.from(account);
     }
 
+    @Transactional
+    public AccountResponse deposit(Long id, BigDecimal amount) {
+        Account account = findAccount(id);
+        // Entidade gerenciada: o Hibernate detecta a mudanca de saldo no commit.
+        account.credit(amount);
+        return AccountResponse.from(account);
+    }
+
     @Transactional(readOnly = true)
     public AccountResponse findById(Long id) {
         return AccountResponse.from(findAccount(id));
@@ -46,7 +54,6 @@ public class AccountService {
 
     private Account findAccount(Long id) {
         return accountRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Account not found: " + id));
+                .orElseThrow(() -> new AccountNotFoundException(id));
     }
 }
