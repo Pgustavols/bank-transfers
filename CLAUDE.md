@@ -96,7 +96,7 @@ Marcar cada etapa ao concluir.
 - [x] 2. Contas: entidade, migrations e CRUD
 - [x] 3. Transferência com transação, validações e tratamento de erros
 - [x] 4. Testes unitários
-- [ ] 5. Documentação OpenAPI/Swagger
+- [x] 5. Documentação OpenAPI/Swagger
 - [ ] 6. Kafka: publicar evento e criar o notification-service
 - [ ] 7. OAuth2 com Keycloak
 - [ ] 8. Cache no saldo
