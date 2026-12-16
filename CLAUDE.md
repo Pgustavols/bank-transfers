@@ -4,13 +4,13 @@ Este arquivo orienta o Claude Code a trabalhar neste repositório.
 
 ## Sobre o projeto
 
-**Mini Banco** é um projeto de portfólio para praticar o stack de uma vaga de desenvolvedor Java júnior no mercado financeiro. O objetivo principal é **aprender e demonstrar** as tecnologias, não só entregar funcionalidades.
+**bank-transfers** é um sistema de transferências bancárias em microsserviços, construído para estudar e demonstrar boas práticas de back-end num domínio financeiro: consistência transacional, concorrência, mensageria, segurança e containers. O objetivo principal é **aprender e demonstrar** essas técnicas, não só entregar funcionalidades.
 
 Dois microsserviços que se comunicam por eventos:
 
 - **account-service**: API REST para contas, saldo e transferências bancárias.
-- **notification-service**: consome do Kafka os eventos de transferência concluída e registra/envia notificações.
-- **frontend** (opcional, última etapa): Angular consumindo a API.
+- **notification-service**: consome do Kafka os eventos de transferência concluída, registra as notificações e as expõe em `GET /notifications` (usado pelo frontend).
+- **frontend** (Etapa 15, depois do README): Angular mínimo consumindo a API.
 
 ## Stack
 
@@ -19,24 +19,27 @@ Dois microsserviços que se comunicam por eventos:
 - SQL Server 2022 + Flyway para migrations
 - Kafka (mensageria entre os serviços)
 - Keycloak (OAuth2/OIDC)
-- Redis ou Caffeine (cache de saldo)
+- Redis ou Caffeine (cache de saldo, opcional)
 - springdoc-openapi (OpenAPI/Swagger UI)
 - JUnit 5, Mockito e Testcontainers (testes)
 - Docker, Docker Compose e Kubernetes local (kind ou minikube)
-- Git com Conventional Commits
+- Angular + TypeScript (frontend mínimo, Etapa 15)
+- Git com Conventional Commits e GitHub Actions (CI com `./mvnw verify`)
 
 ## Estrutura do repositório
 
 ```
-mini-banco/
+bank-transfers/
 ├── account-service/
 ├── notification-service/
-├── frontend/              # opcional (Angular)
+├── frontend/              # Angular (Etapa 15)
 ├── k8s/                   # manifestos Kubernetes
 ├── docker-compose.yml
 ├── CLAUDE.md
 └── README.md
 ```
+
+> Nomes herdados do início do projeto: pacote base `com.minibanco`, database `minibanco` e container `minibanco-sqlserver`. Não precisam seguir o nome do repositório; não renomear sem necessidade.
 
 ## Comandos úteis
 
@@ -45,9 +48,10 @@ mini-banco/
 docker compose up -d
 docker compose down
 
-# Criar o database (apenas na primeira vez)
+# Criar o database (primeira vez e depois de `docker compose down -v`)
+# A senha vem da variável MSSQL_SA_PASSWORD (definida no seu .env, que não vai para o Git)
 docker exec -it minibanco-sqlserver /opt/mssql-tools18/bin/sqlcmd \
-  -C -S localhost -U sa -P 'MinibancoDev#2026' \
+  -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" \
   -Q "CREATE DATABASE minibanco"
 
 # Aplicação (dentro de account-service/)
@@ -67,17 +71,23 @@ curl http://localhost:8080/actuator/health
 - **Dinheiro sempre em `BigDecimal`**, nunca `double` ou `float`.
 - **Transações** com `@Transactional` na camada de serviço. Transferência debita e credita na mesma transação.
 - **Concorrência:** usar lock otimista (`@Version`) nas contas para evitar saldo inconsistente.
+- **Idempotência (Etapa 10):** POSTs que movimentam dinheiro exigem `Idempotency-Key`, única por usuário e gravada na mesma transação da operação. Repetir a chave devolve o resultado original; reutilizá-la com outro corpo é erro.
 - **Validação** com Bean Validation (`@Valid`, `@NotNull`, `@Positive` etc.).
 - **Erros** padronizados com `ProblemDetail` (RFC 7807) e um `@RestControllerAdvice` global.
 - **Banco de dados:** o schema é controlado só pelo Flyway (`src/main/resources/db/migration`, nomes `V1__descricao.sql`). `ddl-auto` fica em `validate`. Escrever SQL o mais próximo possível do **ANSI SQL**, evitando recursos exclusivos do SQL Server quando houver alternativa padrão.
 - **Nunca editar uma migration já aplicada.** Criar uma nova versão.
 - **Nomes** de classes, métodos e variáveis em inglês. Mensagens ao usuário e comentários podem ser em português.
-- **Segredos:** senhas do `docker-compose.yml` são apenas de desenvolvimento. Nunca commitar credenciais reais.
+- **Segredos:** nenhuma senha, token ou chave no código nem neste arquivo. Valores sensíveis ficam em `.env` (ignorado pelo Git) e são lidos por variável de ambiente (`${VAR}` no Compose e no `application.properties`). O `.env.example` documenta as variáveis com valores falsos. Nunca commitar credenciais reais.
+- **Rede local:** portas de infraestrutura no Compose presas a `127.0.0.1` (ex.: `"127.0.0.1:1433:1433"`), para não expor o banco à rede.
+- **CORS:** liberar apenas a origem do frontend (`http://localhost:4200` em desenvolvimento), nunca `*`.
+- **Autorização (Etapa 9):** a conta tem `owner_subject` (claim `sub` do token JWT). Operar a conta de outra pessoa retorna 403.
 
 ## Testes
 
 - Regras de negócio com teste unitário (JUnit 5 + Mockito), seguindo o padrão Given/When/Then.
 - Testes de integração com Testcontainers (SQL Server e Kafka) quando chegar às etapas correspondentes.
+- Concorrência e idempotência são provadas com banco real, não com mocks.
+- Segurança tem teste: sem token retorna 401; conta de outra pessoa retorna 403.
 - Todo código novo de regra de negócio deve vir com teste. Rodar `./mvnw test` antes de commitar.
 
 ## Git
@@ -90,23 +100,52 @@ curl http://localhost:8080/actuator/health
 
 ## Roadmap
 
-Marcar cada etapa ao concluir.
+Marcar cada etapa ao concluir. Itens "Opcional" só entram depois do núcleo estar pronto.
+
+Ordem deliberada: o Kafka (Etapa 8) vem antes de Keycloak e idempotência por ser requisito central do projeto e a área menos conhecida; a idempotência (Etapa 10) vem depois do Keycloak porque a chave é única por usuário, e isso exige o usuário identificado. O frontend (Etapa 15) fica depois do README para não competir com o que é central; ao terminá-lo, atualizar o README com um GIF do fluxo.
+
+**Núcleo**
 
 - [x] 1. Setup do projeto, Git e SQL Server no Docker
 - [x] 2. Contas: entidade, migrations e CRUD
 - [x] 3. Transferência com transação, validações e tratamento de erros
 - [x] 4. Testes unitários
+- [ ] 4.1 Migration `V3`: `CHECK (balance >= 0)` na tabela `account` (defesa em profundidade)
+- [ ] 4.2 Segurança básica: senha fora do Git (`.env` + `.env.example`), porta do banco em `127.0.0.1`, `mvnw` executável
 - [x] 5. Documentação OpenAPI/Swagger
-- [ ] 6. Kafka: publicar evento e criar o notification-service
-- [ ] 7. OAuth2 com Keycloak
-- [ ] 8. Cache no saldo
-- [ ] 9. Dockerfiles e deploy no Kubernetes local
-- [ ] 10. README com diagrama e instruções
-- [ ] 11. (Opcional) Frontend Angular
+- [ ] 6. Testcontainers (SQL Server) e teste de concorrência: duas transferências simultâneas, uma concluída, um 409, saldo íntegro
+- [ ] 7. CI no GitHub Actions: `./mvnw verify` em cada push/PR, com badge no README
+- [ ] 8. Kafka: publicar evento `transfer-completed` e criar o notification-service (versão simples, publicação direta)
+- [ ] 9. OAuth2 com Keycloak, **com autorização por dono** (`owner_subject`, 403 em conta de outra pessoa)
+- [ ] 10. `Idempotency-Key` nos POSTs que movimentam dinheiro, com teste de requisição repetida e simultânea
+- [ ] 11. Outbox + consumer idempotente, depois retry com backoff e DLQ
+- [ ] 12. Dockerfiles (multi-stage, usuário não-root, healthcheck) e aplicação completa no Docker Compose
+- [ ] 13. Deploy no Kubernetes local (liveness/readiness com o Actuator)
+- [ ] 14. README (diagrama de arquitetura, tabela de erros, como rodar) + ADRs curtos + seção "o que eu faria diferente"
+- [ ] 15. Frontend Angular mínimo: login pelo Keycloak, contas, depósito e transferência (mostrando os erros `ProblemDetail` da API) e lista de notificações. Exige CORS no Spring e `GET /notifications` no notification-service. Depois, atualizar o README com um GIF
+
+**Opcional (se sobrar tempo)**
+
+- [ ] 16. Cache no saldo
+
+## Decisões de arquitetura (ADRs)
+
+Registrar em `docs/adr/` um arquivo curto por decisão relevante (contexto, decisão, trade-offs). Previstos:
+
+1. Lock otimista (`@Version`) em vez de lock pessimista
+2. SQL Server como banco
+3. Saldo direto na conta, e não ledger de dupla entrada (num banco real, o ledger seria preferível; ficou fora do escopo)
+4. Kafka para notificações e por que outbox
+5. Keycloak para OAuth2 e autorização por dono
+6. Idempotência nas operações que movimentam dinheiro
+
+## Fora do escopo (deliberado)
+
+Ledger de dupla entrada, job de reconciliação, correlation id e métricas avançadas, testes de contrato. Citar na seção "o que eu faria diferente" do README, sem implementar.
 
 ## Como o Claude deve trabalhar aqui
 
-O dono do projeto é um desenvolvedor de nível **intermediário** que está **aprendendo**. Por isso:
+O objetivo do projeto é **aprendizado**: quem o mantém quer entender cada peça, não só ter o código pronto. Por isso:
 
 1. **Ensinar, não só entregar.** Explicar brevemente o porquê de cada decisão e o que cada anotação ou configuração faz.
 2. **Uma etapa por vez**, seguindo o roadmap. Não antecipar etapas futuras nem adicionar tecnologias fora do stack sem perguntar.
@@ -115,3 +154,5 @@ O dono do projeto é um desenvolvedor de nível **intermediário** que está **a
 5. **Quando houver erro,** explicar a causa antes de propor a correção.
 6. **Manter a simplicidade.** É um projeto didático: evitar abstrações e padrões que não agreguem ao aprendizado.
 7. **Perguntar** antes de decisões que mudem a arquitetura ou o stack.
+8. **Sugerir um ADR curto** ao fim de uma etapa em que houve decisão relevante, explicando o trade-off.
+9. **Nunca escrever senhas ou segredos** em arquivos versionados, exemplos ou comandos.
