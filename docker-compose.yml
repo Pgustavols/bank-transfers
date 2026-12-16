@@ -4,10 +4,12 @@ services:
     container_name: minibanco-sqlserver
     environment:
       ACCEPT_EULA: "Y"
-      MSSQL_SA_PASSWORD: "MinibancoDev#2026"
+      # Valor real no .env (ignorado pelo Git); o Compose falha se nao existir.
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?defina MSSQL_SA_PASSWORD no arquivo .env}"
       MSSQL_PID: "Developer"
     ports:
-      - "1433:1433"
+      # 127.0.0.1: o banco nao fica exposto para a rede local.
+      - "127.0.0.1:1433:1433"
     volumes:
       - sqlserver-data:/var/opt/mssql
     healthcheck:
