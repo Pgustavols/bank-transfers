@@ -110,7 +110,7 @@ Ordem deliberada: o Kafka (Etapa 8) vem antes de Keycloak e idempotência por se
 - [x] 2. Contas: entidade, migrations e CRUD
 - [x] 3. Transferência com transação, validações e tratamento de erros
 - [x] 4. Testes unitários
-- [ ] 4.1 Migration `V3`: `CHECK (balance >= 0)` na tabela `account` (defesa em profundidade)
+- [x] 4.1 Migration `V3`: `CHECK (balance >= 0)` na tabela `account` (defesa em profundidade)
 - [ ] 4.2 Segurança básica: senha fora do Git (`.env` + `.env.example`), porta do banco em `127.0.0.1`, `mvnw` executável
 - [x] 5. Documentação OpenAPI/Swagger
 - [ ] 6. Testcontainers (SQL Server) e teste de concorrência: duas transferências simultâneas, uma concluída, um 409, saldo íntegro
