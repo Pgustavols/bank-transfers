@@ -19,7 +19,7 @@ Dois microsserviços, que se comunicam por eventos, e um frontend:
 - SQL Server 2022 + Flyway para migrations
 - Kafka (mensageria entre os serviços)
 - Keycloak (OAuth2/OIDC)
-- Redis ou Caffeine (cache de saldo, opcional)
+- Caffeine (cache de saldo, opcional)
 - springdoc-openapi (OpenAPI/Swagger UI)
 - JUnit (Jupiter) + Mockito + Testcontainers (testes)
 - Docker, Docker Compose e Kubernetes local (kind ou minikube)
