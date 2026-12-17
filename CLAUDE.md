@@ -113,7 +113,7 @@ Ordem deliberada: o Kafka (Etapa 8) vem antes de Keycloak e idempotência por se
 - [x] 4.1 Migration `V3`: `CHECK (balance >= 0)` na tabela `account` (defesa em profundidade)
 - [x] 4.2 Segurança básica: senha fora do Git (`.env` + `.env.example`), porta do banco em `127.0.0.1`, `mvnw` executável
 - [x] 5. Documentação OpenAPI/Swagger
-- [ ] 6. Testcontainers (SQL Server) e teste de concorrência: duas transferências simultâneas, uma concluída, um 409, saldo íntegro
+- [x] 6. Testcontainers (SQL Server) e teste de concorrência: duas transferências simultâneas, uma concluída, um 409, saldo íntegro
 - [ ] 7. CI no GitHub Actions: `./mvnw verify` em cada push/PR, com badge no README
 - [ ] 8. Kafka: publicar evento `transfer-completed` e criar o notification-service (versão simples, publicação direta)
 - [ ] 9. OAuth2 com Keycloak, **com autorização por dono** (`owner_subject`, 403 em conta de outra pessoa)
