@@ -1,42 +1,42 @@
 # CLAUDE.md
 
-Este arquivo orienta o Claude Code a trabalhar neste repositório.
+Este arquivo orienta agentes de IA (como o Claude Code) a trabalhar neste repositório.
 
 ## Sobre o projeto
 
 **bank-transfers** é um sistema de transferências bancárias em microsserviços, construído para estudar e demonstrar boas práticas de back-end num domínio financeiro: consistência transacional, concorrência, mensageria, segurança e containers. O objetivo principal é **aprender e demonstrar** essas técnicas, não só entregar funcionalidades.
 
-Dois microsserviços que se comunicam por eventos:
+Dois microsserviços, que se comunicam por eventos, e um frontend:
 
 - **account-service**: API REST para contas, saldo e transferências bancárias.
-- **notification-service**: consome do Kafka os eventos de transferência concluída, registra as notificações e as expõe em `GET /notifications` (usado pelo frontend).
+- **notification-service** (Etapa 8): consome do Kafka os eventos de transferência concluída, registra as notificações e as expõe em `GET /notifications` (usado pelo frontend).
 - **frontend** (Etapa 15, depois do README): Angular mínimo consumindo a API.
 
 ## Stack
 
 - Java 21, Maven (usar sempre o wrapper `./mvnw`)
-- Spring Boot (Web, Data JPA, Validation, Actuator, Security OAuth2 Resource Server)
+- Spring Boot 4.2 (Web, Data JPA, Validation, Actuator, Security OAuth2 Resource Server)
 - SQL Server 2022 + Flyway para migrations
 - Kafka (mensageria entre os serviços)
 - Keycloak (OAuth2/OIDC)
 - Redis ou Caffeine (cache de saldo, opcional)
 - springdoc-openapi (OpenAPI/Swagger UI)
-- JUnit 5, Mockito e Testcontainers (testes)
+- JUnit (Jupiter) + Mockito + Testcontainers (testes)
 - Docker, Docker Compose e Kubernetes local (kind ou minikube)
 - Angular + TypeScript (frontend mínimo, Etapa 15)
 - Git com Conventional Commits e GitHub Actions (CI com `./mvnw verify`)
 
-## Estrutura do repositório
+## Estrutura planejada do repositório
 
 ```
 bank-transfers/
-├── account-service/
-├── notification-service/
+├── account-service/       # implementado até a Etapa 6
+├── notification-service/  # Etapa 8
 ├── frontend/              # Angular (Etapa 15)
-├── k8s/                   # manifestos Kubernetes
+├── k8s/                   # manifestos Kubernetes (Etapa 13)
 ├── docker-compose.yml
 ├── CLAUDE.md
-└── README.md
+└── README.md              # Etapa 14
 ```
 
 > Nomes herdados do início do projeto: pacote base `com.minibanco`, database `minibanco` e container `minibanco-sqlserver`. Não precisam seguir o nome do repositório; não renomear sem necessidade.
@@ -44,17 +44,22 @@ bank-transfers/
 ## Comandos úteis
 
 ```bash
+# Primeira vez: criar o .env a partir do exemplo e preencher MSSQL_SA_PASSWORD
+cp .env.example .env
+
 # Infraestrutura local
 docker compose up -d
 docker compose down
 
 # Criar o database (primeira vez e depois de `docker compose down -v`)
-# A senha vem da variável MSSQL_SA_PASSWORD (definida no seu .env, que não vai para o Git)
-docker exec -it minibanco-sqlserver /opt/mssql-tools18/bin/sqlcmd \
-  -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" \
-  -Q "CREATE DATABASE minibanco"
+# A senha fica no .env e o Compose a injeta no container; por isso o sqlcmd
+# roda dentro do container usando a variável de ambiente dele.
+docker exec minibanco-sqlserver bash -c \
+  '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "CREATE DATABASE minibanco"'
 
 # Aplicação (dentro de account-service/)
+# Testes de integração sobem um SQL Server efêmero via Testcontainers;
+# Docker precisa estar rodando e a primeira execução baixa a imagem.
 ./mvnw spring-boot:run
 ./mvnw test
 ./mvnw clean verify
@@ -65,7 +70,7 @@ curl http://localhost:8080/actuator/health
 
 ## Convenções de código
 
-- **Arquitetura em camadas:** `controller` → `service` → `repository`. Regras de negócio ficam no `service`, nunca no controller.
+- **Arquitetura em camadas:** `controller` → `service` → `repository`, com regras de domínio nas entidades (ex.: `Account.debit`). Regras de negócio ficam no domínio/serviço, nunca no controller.
 - **Injeção por construtor**, sem `@Autowired` em campos.
 - **DTOs** (preferir `record`) na entrada e saída da API. Nunca expor entidades JPA nos endpoints.
 - **Dinheiro sempre em `BigDecimal`**, nunca `double` ou `float`.
@@ -84,25 +89,29 @@ curl http://localhost:8080/actuator/health
 
 ## Testes
 
-- Regras de negócio com teste unitário (JUnit 5 + Mockito), seguindo o padrão Given/When/Then.
-- Testes de integração com Testcontainers (SQL Server e Kafka) quando chegar às etapas correspondentes.
+- Regras de negócio com teste unitário (JUnit Jupiter + Mockito), seguindo o padrão Given/When/Then.
+- Testes de integração com Testcontainers (SQL Server; Kafka nas etapas de mensageria). Exigem Docker rodando; a primeira execução baixa a imagem.
 - Concorrência e idempotência são provadas com banco real, não com mocks.
 - Segurança tem teste: sem token retorna 401; conta de outra pessoa retorna 403.
 - Todo código novo de regra de negócio deve vir com teste. Rodar `./mvnw test` antes de commitar.
 
 ## Git
 
-- **Mensagens de commit sempre em inglês**, no imperativo e no padrão Conventional Commits: `feat:`, `fix:`, `test:`, `docs:`, `chore:`, `refactor:`.
+- **Mensagens de commit sempre em inglês**, no imperativo e no padrão Conventional Commits: `feat:`, `fix:`, `test:`, `docs:`, `chore:`, `refactor:`, `ci:`, `build:`, `perf:`.
   - Exemplos: `chore: initial account-service setup`, `feat: add account creation endpoint`, `fix: prevent negative balance on transfer`.
 - Commits pequenos e frequentes, com assunto de até ~72 caracteres e sem ponto final.
-- Uma branch por etapa quando fizer sentido (ex.: `feature/transferencias`).
+- Uma branch por etapa quando fizer sentido (ex.: `feature/transfers`).
 - Não commitar `target/`, `.env` ou arquivos de IDE.
 
 ## Roadmap
 
 Marcar cada etapa ao concluir. Itens "Opcional" só entram depois do núcleo estar pronto.
 
-Ordem deliberada: o Kafka (Etapa 8) vem antes de Keycloak e idempotência por ser requisito central do projeto e a área menos conhecida; a idempotência (Etapa 10) vem depois do Keycloak porque a chave é única por usuário, e isso exige o usuário identificado. O frontend (Etapa 15) fica depois do README para não competir com o que é central; ao terminá-lo, atualizar o README com um GIF do fluxo.
+Ordem deliberada:
+
+- O Kafka (Etapa 8) vem antes de Keycloak e idempotência por ser requisito central do projeto e a área menos conhecida.
+- A idempotência (Etapa 10) vem depois do Keycloak porque a chave é única por usuário, e isso exige o usuário identificado.
+- O frontend (Etapa 15) fica depois do README para não competir com o que é central; ao terminá-lo, atualizar o README com um GIF do fluxo.
 
 **Núcleo**
 
@@ -156,3 +165,4 @@ O objetivo do projeto é **aprendizado**: quem o mantém quer entender cada peç
 7. **Perguntar** antes de decisões que mudem a arquitetura ou o stack.
 8. **Sugerir um ADR curto** ao fim de uma etapa em que houve decisão relevante, explicando o trade-off.
 9. **Nunca escrever senhas ou segredos** em arquivos versionados, exemplos ou comandos.
+10. **Mostrar o diff antes de commitar** e só commitar quando o dono conseguir explicar o que mudou.
