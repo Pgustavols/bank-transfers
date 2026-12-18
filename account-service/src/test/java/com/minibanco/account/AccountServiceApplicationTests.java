@@ -8,7 +8,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mssqlserver.MSSQLServerContainer;
 import org.testcontainers.utility.DockerImageName;
 
-@SpringBootTest(properties = "spring.datasource.password=testcontainers")
+@SpringBootTest(properties = {
+		"spring.datasource.password=testcontainers",
+		// O teste de contexto nao precisa de Kafka: desliga a criacao do topico.
+		"spring.kafka.admin.auto-create=false"
+})
 @Testcontainers
 class AccountServiceApplicationTests {
 

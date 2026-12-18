@@ -4,10 +4,12 @@ import com.minibanco.account.api.dto.CreateTransferRequest;
 import com.minibanco.account.api.dto.TransferResponse;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.domain.Transfer;
+import com.minibanco.account.event.TransferCompletedEvent;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InvalidTransferException;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.repository.TransferRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,10 +24,14 @@ public class TransferService {
 
     private final AccountRepository accountRepository;
     private final TransferRepository transferRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public TransferService(AccountRepository accountRepository, TransferRepository transferRepository) {
+    public TransferService(AccountRepository accountRepository,
+                           TransferRepository transferRepository,
+                           ApplicationEventPublisher eventPublisher) {
         this.accountRepository = accountRepository;
         this.transferRepository = transferRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -44,6 +50,9 @@ public class TransferService {
 
         Transfer transfer = transferRepository.save(
                 new Transfer(from.getId(), to.getId(), request.amount()));
+        // Evento de dominio: o listener com @TransactionalEventListener só
+        // publica no Kafka depois que esta transacao fizer commit.
+        eventPublisher.publishEvent(TransferCompletedEvent.from(transfer));
         return TransferResponse.from(transfer);
     }
 }

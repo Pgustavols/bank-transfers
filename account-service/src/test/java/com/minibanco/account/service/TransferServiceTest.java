@@ -4,6 +4,7 @@ import com.minibanco.account.api.dto.CreateTransferRequest;
 import com.minibanco.account.api.dto.TransferResponse;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.domain.Transfer;
+import com.minibanco.account.event.TransferCompletedEvent;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidTransferException;
@@ -11,14 +12,18 @@ import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.repository.TransferRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -34,6 +39,9 @@ class TransferServiceTest {
 
     @Mock
     private TransferRepository transferRepository;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private TransferService transferService;
@@ -68,6 +76,32 @@ class TransferServiceTest {
     }
 
     @Test
+    void shouldPublishTransferCompletedEventAfterSavingTransfer() {
+        // Given: no banco real as contas teriam id; aqui o mock nao gera id.
+        Account from = accountWithBalance("From", "100.00");
+        Account to = accountWithBalance("To", "0.00");
+        ReflectionTestUtils.setField(from, "id", 1L);
+        ReflectionTestUtils.setField(to, "id", 2L);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
+        when(accountRepository.findById(2L)).thenReturn(Optional.of(to));
+        when(transferRepository.save(any(Transfer.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // When
+        transferService.transfer(new CreateTransferRequest(1L, 2L, new BigDecimal("30.00")));
+
+        // Then: o evento de dominio e publicado para o listener enviar ao Kafka
+        ArgumentCaptor<TransferCompletedEvent> eventCaptor =
+                ArgumentCaptor.forClass(TransferCompletedEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        TransferCompletedEvent event = eventCaptor.getValue();
+        assertEquals(1L, event.fromAccountId());
+        assertEquals(2L, event.toAccountId());
+        assertEquals(0, new BigDecimal("30.00").compareTo(event.amount()));
+        assertNotNull(event.occurredAt());
+    }
+
+    @Test
     void shouldTransferEntireBalance() {
         Account from = accountWithBalance("From", "50.00");
         Account to = accountWithBalance("To", "0.00");
@@ -96,6 +130,7 @@ class TransferServiceTest {
 
         // Nada deve ser gravado quando a regra falha
         verify(transferRepository, never()).save(any(Transfer.class));
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test
@@ -103,7 +138,7 @@ class TransferServiceTest {
         assertThrows(InvalidTransferException.class, () -> transferService.transfer(
                 new CreateTransferRequest(1L, 1L, new BigDecimal("10.00"))));
 
-        verifyNoInteractions(accountRepository, transferRepository);
+        verifyNoInteractions(accountRepository, transferRepository, eventPublisher);
     }
 
     @Test
@@ -114,6 +149,7 @@ class TransferServiceTest {
                 new CreateTransferRequest(1L, 2L, new BigDecimal("10.00"))));
 
         verify(transferRepository, never()).save(any(Transfer.class));
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test
@@ -126,6 +162,7 @@ class TransferServiceTest {
                 new CreateTransferRequest(1L, 2L, new BigDecimal("10.00"))));
 
         verify(transferRepository, never()).save(any(Transfer.class));
+        verifyNoInteractions(eventPublisher);
         // Origem nao pode ser debitada quando o destino nao existe
         assertEquals(0, new BigDecimal("100.00").compareTo(from.getBalance()));
     }
