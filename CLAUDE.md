@@ -30,13 +30,14 @@ Dois microsserviços, que se comunicam por eventos, e um frontend:
 
 ```
 bank-transfers/
-├── account-service/       # implementado até a Etapa 6
-├── notification-service/  # Etapa 8
+├── account-service/       # API REST de contas e transferências (Etapas 1–8)
+├── notification-service/  # consome transfer-completed e expõe GET /notifications (Etapa 8)
 ├── frontend/              # Angular (Etapa 15)
 ├── k8s/                   # manifestos Kubernetes (Etapa 13)
+├── .github/workflows/     # CI no GitHub Actions
 ├── docker-compose.yml
 ├── CLAUDE.md
-└── README.md              # Etapa 14
+└── README.md              # mínimo (Etapa 7); completo na Etapa 14
 ```
 
 > Nomes herdados do início do projeto: pacote base `com.minibanco`, database `minibanco` e container `minibanco-sqlserver`. Não precisam seguir o nome do repositório; não renomear sem necessidade.
@@ -51,21 +52,26 @@ cp .env.example .env
 docker compose up -d
 docker compose down
 
-# Criar o database (primeira vez e depois de `docker compose down -v`)
+# Criar os bancos (primeira vez e depois de `docker compose down -v`)
+# Cada microsservico tem o proprio banco no mesmo SQL Server.
 # A senha fica no .env e o Compose a injeta no container; por isso o sqlcmd
 # roda dentro do container usando a variável de ambiente dele.
 docker exec minibanco-sqlserver bash -c \
   '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "CREATE DATABASE minibanco"'
+docker exec minibanco-sqlserver bash -c \
+  '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "CREATE DATABASE minibanco_notifications"'
 
-# Aplicação (dentro de account-service/)
-# Testes de integração sobem um SQL Server efêmero via Testcontainers;
-# Docker precisa estar rodando e a primeira execução baixa a imagem.
+# Aplicação (dentro de account-service/ ou notification-service/)
+# Testes de integração sobem SQL Server e Kafka efêmeros via Testcontainers;
+# Docker precisa estar rodando e a primeira execução baixa as imagens.
 ./mvnw spring-boot:run
 ./mvnw test
 ./mvnw clean verify
 
-# Health check
-curl http://localhost:8080/actuator/health
+# Health checks
+curl http://localhost:8080/actuator/health   # account-service
+curl http://localhost:8081/actuator/health   # notification-service
+curl http://localhost:8081/notifications
 ```
 
 ## Convenções de código
@@ -90,7 +96,7 @@ curl http://localhost:8080/actuator/health
 ## Testes
 
 - Regras de negócio com teste unitário (JUnit Jupiter + Mockito), seguindo o padrão Given/When/Then.
-- Testes de integração com Testcontainers (SQL Server; Kafka nas etapas de mensageria). Exigem Docker rodando; a primeira execução baixa a imagem.
+- Testes de integração com Testcontainers (SQL Server e Kafka). Exigem Docker rodando; a primeira execução baixa as imagens.
 - Concorrência e idempotência são provadas com banco real, não com mocks.
 - Segurança tem teste: sem token retorna 401; conta de outra pessoa retorna 403.
 - Todo código novo de regra de negócio deve vir com teste. Rodar `./mvnw test` antes de commitar.
@@ -124,7 +130,7 @@ Ordem deliberada:
 - [x] 5. Documentação OpenAPI/Swagger
 - [x] 6. Testcontainers (SQL Server) e teste de concorrência: duas transferências simultâneas, uma concluída, um 409, saldo íntegro
 - [x] 7. CI no GitHub Actions: `./mvnw verify` em cada push/PR, com badge no README
-- [ ] 8. Kafka: publicar evento `transfer-completed` e criar o notification-service (versão simples, publicação direta)
+- [x] 8. Kafka: publicar evento `transfer-completed` e criar o notification-service (versão simples, publicação direta)
 - [ ] 9. OAuth2 com Keycloak, **com autorização por dono** (`owner_subject`, 403 em conta de outra pessoa)
 - [ ] 10. `Idempotency-Key` nos POSTs que movimentam dinheiro, com teste de requisição repetida e simultânea
 - [ ] 11. Outbox + consumer idempotente, depois retry com backoff e DLQ

@@ -13,8 +13,13 @@ concurrency:
 
 jobs:
   verify:
-    name: Maven verify
+    name: Maven verify (${{ matrix.service }})
     runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [account-service, notification-service]
 
     steps:
       - name: Checkout
@@ -26,8 +31,8 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-          cache-dependency-path: account-service/pom.xml
+          cache-dependency-path: ${{ matrix.service }}/pom.xml
 
       - name: Run tests and verify
-        working-directory: account-service
+        working-directory: ${{ matrix.service }}
         run: ./mvnw -B verify
