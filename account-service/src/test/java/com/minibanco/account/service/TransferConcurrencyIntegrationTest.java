@@ -5,6 +5,7 @@ import com.minibanco.account.domain.Account;
 import com.minibanco.account.event.TransferCompletedEvent;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.repository.AccountRepository;
+import com.minibanco.account.repository.IdempotencyRecordRepository;
 import com.minibanco.account.repository.TransferRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,6 +86,7 @@ class TransferConcurrencyIntegrationTest {
 
     private final AccountRepository accountRepository;
     private final TransferRepository transferRepository;
+    private final IdempotencyRecordRepository idempotencyRecordRepository;
     private final TransferService transferService;
     private final PlatformTransactionManager transactionManager;
     private final TransferEventTestListener eventListener;
@@ -92,11 +94,13 @@ class TransferConcurrencyIntegrationTest {
     TransferConcurrencyIntegrationTest(
             AccountRepository accountRepository,
             TransferRepository transferRepository,
+            IdempotencyRecordRepository idempotencyRecordRepository,
             TransferService transferService,
             PlatformTransactionManager transactionManager,
             TransferEventTestListener eventListener) {
         this.accountRepository = accountRepository;
         this.transferRepository = transferRepository;
+        this.idempotencyRecordRepository = idempotencyRecordRepository;
         this.transferService = transferService;
         this.transactionManager = transactionManager;
         this.eventListener = eventListener;
@@ -105,6 +109,7 @@ class TransferConcurrencyIntegrationTest {
     @BeforeEach
     void cleanDatabase() {
         // transfer tem FK para account: apaga os filhos primeiro.
+        idempotencyRecordRepository.deleteAll();
         transferRepository.deleteAll();
         accountRepository.deleteAll();
         eventListener.clear();
@@ -119,26 +124,15 @@ class TransferConcurrencyIntegrationTest {
 
         CountDownLatch bothInTransaction = new CountDownLatch(2);
         ExecutorService executor = Executors.newFixedThreadPool(2);
-        Callable<Boolean> transferAttempt = () -> runAsSubject(OWNER, () -> {
-            TransactionTemplate transaction = new TransactionTemplate(transactionManager);
-            try {
-                transaction.executeWithoutResult(status -> {
-                    transferService.transfer(new CreateTransferRequest(
-                            from.getId(), to.getId(), new BigDecimal("30.00")));
-                    // Segura as duas transacoes abertas depois de lerem version 0.
-                    // Quando ambas sairem daqui, as duas vao tentar commitar.
-                    bothInTransaction.countDown();
-                    awaitAll(bothInTransaction);
-                });
-                return true;
-            } catch (OptimisticLockingFailureException ex) {
-                return false;
-            }
-        });
+        // Chaves diferentes: sao duas transferencias independentes disputando a conta.
+        Callable<Boolean> firstAttempt = () -> runAsSubject(OWNER, () -> attemptTransfer(
+                from, to, new BigDecimal("30.00"), "concurrent-transfer-1", bothInTransaction));
+        Callable<Boolean> secondAttempt = () -> runAsSubject(OWNER, () -> attemptTransfer(
+                from, to, new BigDecimal("30.00"), "concurrent-transfer-2", bothInTransaction));
 
         try {
-            Future<Boolean> first = executor.submit(transferAttempt);
-            Future<Boolean> second = executor.submit(transferAttempt);
+            Future<Boolean> first = executor.submit(firstAttempt);
+            Future<Boolean> second = executor.submit(secondAttempt);
 
             int successes = (first.get(30, TimeUnit.SECONDS) ? 1 : 0)
                     + (second.get(30, TimeUnit.SECONDS) ? 1 : 0);
@@ -180,11 +174,12 @@ class TransferConcurrencyIntegrationTest {
 
         try {
             for (int i = 0; i < threads; i++) {
+                String idempotencyKey = "concurrent-transfer-many-" + i;
                 futures.add(executor.submit(() -> runAsSubject(OWNER, () -> {
                     start.await();
                     try {
                         transferService.transfer(new CreateTransferRequest(
-                                from.getId(), to.getId(), amount));
+                                from.getId(), to.getId(), amount), idempotencyKey);
                         return Outcome.SUCCESS;
                     } catch (OptimisticLockingFailureException ex) {
                         return Outcome.CONFLICT;
@@ -235,6 +230,27 @@ class TransferConcurrencyIntegrationTest {
                     "failed transfers must not publish transfer-completed");
         } finally {
             executor.shutdownNow();
+        }
+    }
+
+    private boolean attemptTransfer(Account from,
+                                    Account to,
+                                    BigDecimal amount,
+                                    String idempotencyKey,
+                                    CountDownLatch bothInTransaction) throws Exception {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        try {
+            transaction.executeWithoutResult(status -> {
+                transferService.transfer(new CreateTransferRequest(
+                        from.getId(), to.getId(), amount), idempotencyKey);
+                // Segura as duas transacoes abertas depois de lerem version 0.
+                // Quando ambas sairem daqui, as duas vao tentar commitar.
+                bothInTransaction.countDown();
+                awaitAll(bothInTransaction);
+            });
+            return true;
+        } catch (OptimisticLockingFailureException ex) {
+            return false;
         }
     }
 

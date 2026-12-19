@@ -23,11 +23,14 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -48,6 +51,9 @@ class TransferServiceTest {
     @Mock
     private CurrentUser currentUser;
 
+    @Mock
+    private IdempotencyService idempotencyService;
+
     @InjectMocks
     private TransferService transferService;
 
@@ -55,6 +61,12 @@ class TransferServiceTest {
 
     private void asOwner() {
         when(currentUser.subject()).thenReturn(OWNER);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void runIdempotentOperation() {
+        when(idempotencyService.execute(anyString(), anyString(), eq(TransferResponse.class), any()))
+                .thenAnswer(invocation -> ((Supplier<?>) invocation.getArgument(3)).get());
     }
 
     private static Account accountWithBalance(String holderName, String balance) {
@@ -73,6 +85,7 @@ class TransferServiceTest {
     void shouldTransferAmountBetweenAccounts() {
         // Given: origem do usuario autenticado; destino pode ser de outra pessoa.
         asOwner();
+        runIdempotentOperation();
         Account from = accountWithBalance("From", "100.00");
         Account to = accountWithBalance("To", "other-user", "0.00");
         when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
@@ -82,7 +95,7 @@ class TransferServiceTest {
 
         // When
         TransferResponse response = transferService.transfer(
-                new CreateTransferRequest(1L, 2L, new BigDecimal("30.00")));
+                new CreateTransferRequest(1L, 2L, new BigDecimal("30.00")), "transfer-1");
 
         // Then: saldos atualizados e transferencia registrada
         assertEquals(0, new BigDecimal("70.00").compareTo(from.getBalance()));
@@ -95,6 +108,7 @@ class TransferServiceTest {
     void shouldPublishTransferCompletedEventAfterSavingTransfer() {
         // Given: no banco real as contas teriam id; aqui o mock nao gera id.
         asOwner();
+        runIdempotentOperation();
         Account from = accountWithBalance("From", "100.00");
         Account to = accountWithBalance("To", "0.00");
         ReflectionTestUtils.setField(from, "id", 1L);
@@ -105,7 +119,7 @@ class TransferServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         // When
-        transferService.transfer(new CreateTransferRequest(1L, 2L, new BigDecimal("30.00")));
+        transferService.transfer(new CreateTransferRequest(1L, 2L, new BigDecimal("30.00")), "transfer-2");
 
         // Then: o evento de dominio e publicado para o listener enviar ao Kafka
         ArgumentCaptor<TransferCompletedEvent> eventCaptor =
@@ -121,6 +135,7 @@ class TransferServiceTest {
     @Test
     void shouldTransferEntireBalance() {
         asOwner();
+        runIdempotentOperation();
         Account from = accountWithBalance("From", "50.00");
         Account to = accountWithBalance("To", "0.00");
         when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
@@ -128,7 +143,7 @@ class TransferServiceTest {
         when(transferRepository.save(any(Transfer.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        transferService.transfer(new CreateTransferRequest(1L, 2L, new BigDecimal("50.00")));
+        transferService.transfer(new CreateTransferRequest(1L, 2L, new BigDecimal("50.00")), "transfer-3");
 
         assertEquals(0, BigDecimal.ZERO.compareTo(from.getBalance()));
         assertEquals(0, new BigDecimal("50.00").compareTo(to.getBalance()));
@@ -138,12 +153,13 @@ class TransferServiceTest {
     void shouldRejectTransferFromSomeoneElsesAccount() {
         // Given: a origem existe, mas pertence a outro usuario
         asOwner();
+        runIdempotentOperation();
         Account from = accountWithBalance("From", "other-user", "100.00");
         when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
 
         // When / Then: a transferencia e recusada antes de debitar ou salvar
         assertThrows(AccountForbiddenException.class, () -> transferService.transfer(
-                new CreateTransferRequest(1L, 2L, new BigDecimal("10.00"))));
+                new CreateTransferRequest(1L, 2L, new BigDecimal("10.00")), "transfer-4"));
 
         verify(accountRepository, never()).findById(2L);
         verifyNoInteractions(transferRepository, eventPublisher);
@@ -154,6 +170,7 @@ class TransferServiceTest {
     void shouldRejectTransferWithInsufficientFunds() {
         // Given: origem com 50.00 e tentativa de transferir 100.00
         asOwner();
+        runIdempotentOperation();
         Account from = accountWithBalance("From", "50.00");
         Account to = accountWithBalance("To", "0.00");
         when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
@@ -161,7 +178,7 @@ class TransferServiceTest {
 
         // When / Then
         assertThrows(InsufficientFundsException.class, () -> transferService.transfer(
-                new CreateTransferRequest(1L, 2L, new BigDecimal("100.00"))));
+                new CreateTransferRequest(1L, 2L, new BigDecimal("100.00")), "transfer-5"));
 
         // Nada deve ser gravado quando a regra falha
         verify(transferRepository, never()).save(any(Transfer.class));
@@ -170,18 +187,20 @@ class TransferServiceTest {
 
     @Test
     void shouldRejectTransferToSameAccount() {
+        runIdempotentOperation();
         assertThrows(InvalidTransferException.class, () -> transferService.transfer(
-                new CreateTransferRequest(1L, 1L, new BigDecimal("10.00"))));
+                new CreateTransferRequest(1L, 1L, new BigDecimal("10.00")), "transfer-6"));
 
         verifyNoInteractions(accountRepository, transferRepository, eventPublisher);
     }
 
     @Test
     void shouldThrowWhenSourceAccountDoesNotExist() {
+        runIdempotentOperation();
         when(accountRepository.findById(1L)).thenReturn(Optional.empty());
 
         assertThrows(AccountNotFoundException.class, () -> transferService.transfer(
-                new CreateTransferRequest(1L, 2L, new BigDecimal("10.00"))));
+                new CreateTransferRequest(1L, 2L, new BigDecimal("10.00")), "transfer-7"));
 
         verify(transferRepository, never()).save(any(Transfer.class));
         verifyNoInteractions(eventPublisher);
@@ -190,12 +209,13 @@ class TransferServiceTest {
     @Test
     void shouldThrowWhenTargetAccountDoesNotExist() {
         asOwner();
+        runIdempotentOperation();
         Account from = accountWithBalance("From", "100.00");
         when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
         when(accountRepository.findById(2L)).thenReturn(Optional.empty());
 
         assertThrows(AccountNotFoundException.class, () -> transferService.transfer(
-                new CreateTransferRequest(1L, 2L, new BigDecimal("10.00"))));
+                new CreateTransferRequest(1L, 2L, new BigDecimal("10.00")), "transfer-8"));
 
         verify(transferRepository, never()).save(any(Transfer.class));
         verifyNoInteractions(eventPublisher);

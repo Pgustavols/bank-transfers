@@ -16,10 +16,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -34,8 +37,17 @@ class AccountServiceTest {
     @Mock
     private CurrentUser currentUser;
 
+    @Mock
+    private IdempotencyService idempotencyService;
+
     @InjectMocks
     private AccountService accountService;
+
+    @SuppressWarnings("unchecked")
+    private void runIdempotentOperation() {
+        when(idempotencyService.execute(anyString(), anyString(), eq(AccountResponse.class), any()))
+                .thenAnswer(invocation -> ((Supplier<?>) invocation.getArgument(3)).get());
+    }
 
     @Test
     void shouldCreateAccountWithZeroBalanceForTheAuthenticatedSubject() {
@@ -60,12 +72,13 @@ class AccountServiceTest {
     @Test
     void shouldIncreaseBalanceOnDeposit() {
         // Given
+        runIdempotentOperation();
         Account account = new Account("Paulo Gustavo", OWNER);
         when(currentUser.subject()).thenReturn(OWNER);
         when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
 
         // When
-        AccountResponse response = accountService.deposit(1L, new BigDecimal("100.00"));
+        AccountResponse response = accountService.deposit(1L, new BigDecimal("100.00"), "deposit-1");
 
         // Then
         assertEquals(0, new BigDecimal("100.00").compareTo(account.getBalance()));
@@ -74,20 +87,22 @@ class AccountServiceTest {
 
     @Test
     void shouldThrowWhenDepositingIntoUnknownAccount() {
+        runIdempotentOperation();
         when(accountRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(AccountNotFoundException.class,
-                () -> accountService.deposit(99L, new BigDecimal("10.00")));
+                () -> accountService.deposit(99L, new BigDecimal("10.00"), "deposit-2"));
     }
 
     @Test
     void shouldRejectDepositIntoSomeoneElsesAccount() {
+        runIdempotentOperation();
         Account account = new Account("Paulo Gustavo", "user-2");
         when(currentUser.subject()).thenReturn(OWNER);
         when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
 
         assertThrows(AccountForbiddenException.class,
-                () -> accountService.deposit(1L, new BigDecimal("10.00")));
+                () -> accountService.deposit(1L, new BigDecimal("10.00"), "deposit-3"));
         assertEquals(0, BigDecimal.ZERO.compareTo(account.getBalance()));
     }
 

@@ -29,6 +29,9 @@ public class OpenApiConfig {
                         - Valores monetarios sempre com 2 casas decimais.
                         - Erros seguem o padrao ProblemDetail (RFC 7807).
                         - Deposite em uma conta antes de transferir.
+                        - Deposito e transferencia exigem o header Idempotency-Key,
+                          unico por usuario; repetir a chave com o mesmo corpo devolve
+                          o resultado original, e com outro corpo retorna 409.
                         - Endpoints de negocio exigem Bearer JWT do Keycloak.
                           A conta fica presa ao claim sub de quem a criou.
                         """))

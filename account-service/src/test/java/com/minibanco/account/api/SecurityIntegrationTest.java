@@ -84,6 +84,7 @@ class SecurityIntegrationTest {
 
         mockMvc.perform(post("/accounts/{id}/deposits", accountId)
                         .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "deposit-owner")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"amount\": 25.50}"))
                 .andExpect(status().isOk());
@@ -107,6 +108,7 @@ class SecurityIntegrationTest {
 
         mockMvc.perform(post("/accounts/{id}/deposits", accountId)
                         .with(tokenFor(OTHER))
+                        .header("Idempotency-Key", "deposit-other")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"amount\": 10.00}"))
                 .andExpect(status().isForbidden());
@@ -128,12 +130,14 @@ class SecurityIntegrationTest {
         long toId = createAccount(OTHER, "Destino");
         mockMvc.perform(post("/accounts/{id}/deposits", fromId)
                         .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "deposit-from")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"amount\": 100.00}"))
                 .andExpect(status().isOk());
 
         mockMvc.perform(post("/transfers")
                         .with(tokenFor(OTHER))
+                        .header("Idempotency-Key", "transfer-from-other")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fromAccountId\":" + fromId
                                 + ",\"toAccountId\":" + toId

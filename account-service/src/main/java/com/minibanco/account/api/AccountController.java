@@ -4,6 +4,7 @@ import com.minibanco.account.api.dto.AccountResponse;
 import com.minibanco.account.api.dto.CreateAccountRequest;
 import com.minibanco.account.api.dto.DepositRequest;
 import com.minibanco.account.service.AccountService;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -51,18 +53,27 @@ public class AccountController {
     }
 
     @Operation(summary = "Deposita um valor na conta",
-            description = "Soma o valor ao saldo e devolve a conta atualizada.")
+            description = "Soma o valor ao saldo e devolve a conta atualizada. "
+                    + "Exige Idempotency-Key unica por usuario; repetir a chave "
+                    + "com o mesmo corpo devolve o resultado original.")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Deposito aplicado"),
+            @ApiResponse(responseCode = "200", description = "Deposito aplicado ou resultado original repetido"),
             @ApiResponse(responseCode = "400",
-                    description = "Valor ausente, zero/negativo ou com mais de 2 casas decimais"),
+                    description = "Valor invalido ou Idempotency-Key ausente/invalida"),
             @ApiResponse(responseCode = "401", description = "Token ausente ou invalido"),
             @ApiResponse(responseCode = "403", description = "Conta de outra pessoa"),
-            @ApiResponse(responseCode = "404", description = "Conta inexistente")
+            @ApiResponse(responseCode = "404", description = "Conta inexistente"),
+            @ApiResponse(responseCode = "409",
+                    description = "Idempotency-Key reutilizada com outro corpo ou conta modificada simultaneamente")
     })
     @PostMapping("/{id}/deposits")
-    public AccountResponse deposit(@PathVariable Long id, @Valid @RequestBody DepositRequest request) {
-        return accountService.deposit(id, request.amount());
+    public AccountResponse deposit(
+            @PathVariable Long id,
+            @Parameter(description = "Chave unica por usuario para repetir a requisicao com seguranca",
+                    required = true, example = "deposito-2026-0001")
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody DepositRequest request) {
+        return accountService.deposit(id, request.amount(), idempotencyKey);
     }
 
     @Operation(summary = "Busca uma conta pelo id")

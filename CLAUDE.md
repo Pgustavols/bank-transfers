@@ -132,7 +132,7 @@ Ordem deliberada:
 - [x] 7. CI no GitHub Actions: `./mvnw verify` em cada push/PR, com badge no README
 - [x] 8. Kafka: publicar evento `transfer-completed` e criar o notification-service (versão simples, publicação direta)
 - [x] 9. OAuth2 com Keycloak, **com autorização por dono** (`owner_subject`, 403 em conta de outra pessoa)
-- [ ] 10. `Idempotency-Key` nos POSTs que movimentam dinheiro, com teste de requisição repetida e simultânea
+- [x] 10. `Idempotency-Key` nos POSTs que movimentam dinheiro, com teste de requisição repetida e simultânea
 - [ ] 11. Outbox + consumer idempotente, depois retry com backoff e DLQ
 - [ ] 12. Dockerfiles (multi-stage, usuário não-root, healthcheck) e aplicação completa no Docker Compose
 - [ ] 13. Deploy no Kubernetes local (liveness/readiness com o Actuator)

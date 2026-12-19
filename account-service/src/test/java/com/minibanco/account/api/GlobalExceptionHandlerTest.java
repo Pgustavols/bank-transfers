@@ -2,7 +2,9 @@ package com.minibanco.account.api;
 
 import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountNotFoundException;
+import com.minibanco.account.exception.IdempotencyKeyConflictException;
 import com.minibanco.account.exception.InsufficientFundsException;
+import com.minibanco.account.exception.InvalidIdempotencyKeyException;
 import com.minibanco.account.exception.InvalidTransferException;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
@@ -52,6 +54,25 @@ class GlobalExceptionHandlerTest {
         assertEquals(1L, problem.getProperties().get("accountId"));
         assertEquals(new BigDecimal("70.00"), problem.getProperties().get("balance"));
         assertEquals(new BigDecimal("1000.00"), problem.getProperties().get("requestedAmount"));
+    }
+
+    @Test
+    void shouldMapInvalidIdempotencyKeyTo400() {
+        ProblemDetail problem = handler.handleInvalidIdempotencyKey(
+                new InvalidIdempotencyKeyException("Idempotency-Key header is required"));
+
+        assertEquals(400, problem.getStatus());
+        assertEquals("Invalid idempotency key", problem.getTitle());
+        assertEquals("Idempotency-Key header is required", problem.getDetail());
+    }
+
+    @Test
+    void shouldMapIdempotencyKeyConflictTo409() {
+        ProblemDetail problem = handler.handleIdempotencyKeyConflict(new IdempotencyKeyConflictException());
+
+        assertEquals(409, problem.getStatus());
+        assertEquals("Idempotency key conflict", problem.getTitle());
+        assertEquals("Idempotency-Key was already used with a different request", problem.getDetail());
     }
 
     @Test

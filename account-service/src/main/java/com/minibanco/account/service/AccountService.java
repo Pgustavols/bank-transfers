@@ -24,10 +24,14 @@ public class AccountService {
 
     private final AccountRepository accountRepository;
     private final CurrentUser currentUser;
+    private final IdempotencyService idempotencyService;
 
-    public AccountService(AccountRepository accountRepository, CurrentUser currentUser) {
+    public AccountService(AccountRepository accountRepository,
+                          CurrentUser currentUser,
+                          IdempotencyService idempotencyService) {
         this.accountRepository = accountRepository;
         this.currentUser = currentUser;
+        this.idempotencyService = idempotencyService;
     }
 
     @Transactional
@@ -38,12 +42,17 @@ public class AccountService {
         return AccountResponse.from(account);
     }
 
-    @Transactional
-    public AccountResponse deposit(Long id, BigDecimal amount) {
-        Account account = findOwnedAccount(id);
-        // Entidade gerenciada: o Hibernate detecta a mudanca de saldo no commit.
-        account.credit(amount);
-        return AccountResponse.from(account);
+    public AccountResponse deposit(Long id, BigDecimal amount, String idempotencyKey) {
+        // O fingerprint identifica endpoint + corpo; mudar qualquer um deles
+        // com a mesma chave e conflito, nao repeticao.
+        String fingerprint = "POST /accounts/" + id + "/deposits|amount="
+                + canonicalAmount(amount);
+        return idempotencyService.execute(idempotencyKey, fingerprint, AccountResponse.class, () -> {
+            Account account = findOwnedAccount(id);
+            // Entidade gerenciada: o Hibernate detecta a mudanca de saldo no commit.
+            account.credit(amount);
+            return AccountResponse.from(account);
+        });
     }
 
     @Transactional(readOnly = true)
@@ -68,5 +77,10 @@ public class AccountService {
             throw new AccountForbiddenException(id);
         }
         return account;
+    }
+
+    /** Normaliza 10.0 e 10.00 para o mesmo texto no fingerprint. */
+    static String canonicalAmount(BigDecimal amount) {
+        return amount == null ? "null" : amount.stripTrailingZeros().toPlainString();
     }
 }
