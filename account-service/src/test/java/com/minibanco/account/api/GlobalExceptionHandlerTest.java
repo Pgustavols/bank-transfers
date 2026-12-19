@@ -1,5 +1,6 @@
 package com.minibanco.account.api;
 
+import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidTransferException;
@@ -30,6 +31,15 @@ class GlobalExceptionHandlerTest {
         assertEquals(404, problem.getStatus());
         assertEquals("Account not found", problem.getTitle());
         assertEquals(99L, problem.getProperties().get("accountId"));
+    }
+
+    @Test
+    void shouldMapAccountForbiddenTo403() {
+        ProblemDetail problem = handler.handleAccountForbidden(new AccountForbiddenException(7L));
+
+        assertEquals(403, problem.getStatus());
+        assertEquals("Forbidden", problem.getTitle());
+        assertEquals(7L, problem.getProperties().get("accountId"));
     }
 
     @Test

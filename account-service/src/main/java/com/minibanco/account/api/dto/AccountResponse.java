@@ -18,6 +18,10 @@ public record AccountResponse(
         @Schema(description = "Nome do titular", example = "Paulo Gustavo")
         String holderName,
 
+        @Schema(description = "Subject (sub) do dono no Keycloak",
+                example = "f4c2e0a1-8b7d-4e3a-9c21-6d5b4a3e2f10")
+        String ownerSubject,
+
         @Schema(description = "Saldo atual", example = "70.00")
         BigDecimal balance,
 
@@ -28,6 +32,7 @@ public record AccountResponse(
         return new AccountResponse(
                 account.getId(),
                 account.getHolderName(),
+                account.getOwnerSubject(),
                 account.getBalance(),
                 account.getCreatedAt());
     }

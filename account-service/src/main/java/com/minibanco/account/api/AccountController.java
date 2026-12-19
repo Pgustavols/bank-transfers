@@ -39,9 +39,10 @@ public class AccountController {
     @Operation(summary = "Cria uma conta",
             description = "O saldo inicial e sempre 0.00; o nome do titular e obrigatorio.")
     @ApiResponses({
-            @ApiResponse(responseCode = "201", description = "Conta criada"),
+            @ApiResponse(responseCode = "201", description = "Conta criada para o sub do token"),
             @ApiResponse(responseCode = "400",
-                    description = "holderName ausente, vazio ou com mais de 100 caracteres")
+                    description = "holderName ausente, vazio ou com mais de 100 caracteres"),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido")
     })
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -55,6 +56,8 @@ public class AccountController {
             @ApiResponse(responseCode = "200", description = "Deposito aplicado"),
             @ApiResponse(responseCode = "400",
                     description = "Valor ausente, zero/negativo ou com mais de 2 casas decimais"),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido"),
+            @ApiResponse(responseCode = "403", description = "Conta de outra pessoa"),
             @ApiResponse(responseCode = "404", description = "Conta inexistente")
     })
     @PostMapping("/{id}/deposits")
@@ -65,6 +68,8 @@ public class AccountController {
     @Operation(summary = "Busca uma conta pelo id")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Conta encontrada"),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido"),
+            @ApiResponse(responseCode = "403", description = "Conta de outra pessoa"),
             @ApiResponse(responseCode = "404", description = "Conta inexistente")
     })
     @GetMapping("/{id}")
@@ -72,8 +77,11 @@ public class AccountController {
         return accountService.findById(id);
     }
 
-    @Operation(summary = "Lista todas as contas")
-    @ApiResponse(responseCode = "200", description = "Lista de contas")
+    @Operation(summary = "Lista as contas do usuario autenticado")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Contas cujo owner_subject e o sub do token"),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido")
+    })
     @GetMapping
     public List<AccountResponse> findAll() {
         return accountService.findAll();

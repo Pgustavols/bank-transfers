@@ -54,5 +54,22 @@ services:
       retries: 10
       start_period: 20s
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.0
+    container_name: minibanco-keycloak
+    # start-dev e so para a maquina local: HTTP, sem certificado.
+    # --import-realm le o JSON montado em /opt/keycloak/data/import.
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?defina KEYCLOAK_ADMIN_PASSWORD no arquivo .env}
+      # O token precisa dizer que o issuer e localhost:8082 (porta do host),
+      # nao a 8080 de dentro do container. Senao a API recusa o JWT.
+      KC_HOSTNAME: http://localhost:8082
+    ports:
+      - "127.0.0.1:8082:8080"
+    volumes:
+      - ./keycloak/minibanco-realm.json:/opt/keycloak/data/import/minibanco-realm.json
+
 volumes:
   sqlserver-data:

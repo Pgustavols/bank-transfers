@@ -15,6 +15,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -64,6 +68,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Import(TransferConcurrencyIntegrationTest.KafkaTestConfig.class)
 class TransferConcurrencyIntegrationTest {
 
+    private static final String OWNER = "user-1";
+    private static final String OTHER_OWNER = "user-2";
+
     // Mesma imagem do docker-compose.yml, para o teste rodar offline depois do primeiro pull.
     @Container
     @ServiceConnection
@@ -105,14 +112,14 @@ class TransferConcurrencyIntegrationTest {
 
     @Test
     void shouldCommitOnlyOneOfTwoConcurrentTransfersAndKeepBalancesConsistent() throws Exception {
-        Account from = createAccountWithBalance("Origem", "100.00");
-        Account to = createAccountWithBalance("Destino", "0.00");
+        Account from = createAccountWithBalance("Origem", OWNER, "100.00");
+        Account to = createAccountWithBalance("Destino", OTHER_OWNER, "0.00");
         long fromVersionBefore = from.getVersion();
         long toVersionBefore = to.getVersion();
 
         CountDownLatch bothInTransaction = new CountDownLatch(2);
         ExecutorService executor = Executors.newFixedThreadPool(2);
-        Callable<Boolean> transferAttempt = () -> {
+        Callable<Boolean> transferAttempt = () -> runAsSubject(OWNER, () -> {
             TransactionTemplate transaction = new TransactionTemplate(transactionManager);
             try {
                 transaction.executeWithoutResult(status -> {
@@ -127,7 +134,7 @@ class TransferConcurrencyIntegrationTest {
             } catch (OptimisticLockingFailureException ex) {
                 return false;
             }
-        };
+        });
 
         try {
             Future<Boolean> first = executor.submit(transferAttempt);
@@ -164,8 +171,8 @@ class TransferConcurrencyIntegrationTest {
         int threads = 10;
         BigDecimal initialBalance = new BigDecimal("50.00");
         BigDecimal amount = new BigDecimal("10.00");
-        Account from = createAccountWithBalance("Origem", initialBalance.toPlainString());
-        Account to = createAccountWithBalance("Destino", "0.00");
+        Account from = createAccountWithBalance("Origem", OWNER, initialBalance.toPlainString());
+        Account to = createAccountWithBalance("Destino", OTHER_OWNER, "0.00");
 
         ExecutorService executor = Executors.newFixedThreadPool(threads);
         CountDownLatch start = new CountDownLatch(1);
@@ -173,7 +180,7 @@ class TransferConcurrencyIntegrationTest {
 
         try {
             for (int i = 0; i < threads; i++) {
-                futures.add(executor.submit(() -> {
+                futures.add(executor.submit(() -> runAsSubject(OWNER, () -> {
                     start.await();
                     try {
                         transferService.transfer(new CreateTransferRequest(
@@ -184,7 +191,7 @@ class TransferConcurrencyIntegrationTest {
                     } catch (InsufficientFundsException ex) {
                         return Outcome.INSUFFICIENT_FUNDS;
                     }
-                }));
+                })));
             }
 
             start.countDown();
@@ -231,14 +238,36 @@ class TransferConcurrencyIntegrationTest {
         }
     }
 
-    private Account createAccountWithBalance(String holderName, String initialBalance) {
-        Account account = accountRepository.save(new Account(holderName));
+    private Account createAccountWithBalance(String holderName, String ownerSubject, String initialBalance) {
+        Account account = accountRepository.save(new Account(holderName, ownerSubject));
         BigDecimal balance = new BigDecimal(initialBalance);
         if (balance.compareTo(BigDecimal.ZERO) > 0) {
             account.credit(balance);
             account = accountRepository.saveAndFlush(account);
         }
         return account;
+    }
+
+    /**
+     * Executa a acao com um JWT autenticado na thread atual.
+     *
+     * <p>O SecurityContextHolder e ThreadLocal: o teste roda na thread
+     * principal, mas cada transferencia acontece em uma thread do executor,
+     * entao cada thread precisa receber seu proprio contexto.
+     */
+    private static <T> T runAsSubject(String subject, Callable<T> action) throws Exception {
+        Jwt jwt = Jwt.withTokenValue("test-token")
+                .header("alg", "none")
+                .subject(subject)
+                .build();
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(new JwtAuthenticationToken(jwt, List.of()));
+        SecurityContextHolder.setContext(context);
+        try {
+            return action.call();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     private Account reload(Long accountId) {

@@ -1,0 +1,88 @@
+package com.minibanco.account.config;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtDecoders;
+import org.springframework.security.web.SecurityFilterChain;
+import tools.jackson.databind.json.JsonMapper;
+
+import jakarta.servlet.http.HttpServletResponse;
+
+import java.io.IOException;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * A API e um resource server: nao ha sessao nem tela de login.
+ *
+ * <p>O Keycloak emite o JWT. Aqui so aceitamos o token, no header
+ * {@code Authorization: Bearer}. Sem token a resposta e 401. O 403 de
+ * "conta de outra pessoa" nao nasce neste filtro: o servico compara o
+ * {@code sub} com {@code owner_subject} e o handler global traduz a excecao.
+ */
+@Configuration
+public class SecurityConfig {
+
+    private final JsonMapper jsonMapper;
+
+    public SecurityConfig(JsonMapper jsonMapper) {
+        this.jsonMapper = jsonMapper;
+    }
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        http
+                // CSRF protege cookie de sessao. Esta API nao tem sessao:
+                // o browser de outro site nao consegue colocar o header Authorization.
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers("/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**").permitAll()
+                        .anyRequest().authenticated())
+                .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((request, response, ex) ->
+                                writeProblem(response, HttpStatus.UNAUTHORIZED, "Unauthorized",
+                                        "Authentication is required"))
+                        .accessDeniedHandler((request, response, ex) ->
+                                writeProblem(response, HttpStatus.FORBIDDEN, "Forbidden",
+                                        "Access is denied")));
+        return http.build();
+    }
+
+    /**
+     * {@code JwtDecoders.fromIssuerLocation} fala com o Keycloak na hora de
+     * criar o bean. Adiamos isso para o primeiro token, senao a API nao sobe
+     * enquanto o Keycloak estiver desligado.
+     */
+    @Bean
+    JwtDecoder jwtDecoder(
+            @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer) {
+        AtomicReference<JwtDecoder> delegate = new AtomicReference<>();
+        return token -> delegate
+                .updateAndGet(current -> current != null ? current : JwtDecoders.fromIssuerLocation(issuer))
+                .decode(token);
+    }
+
+    private void writeProblem(HttpServletResponse response,
+                              HttpStatus status, String title, String detail) throws IOException {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setTitle(title);
+        response.setStatus(status.value());
+        response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        // JsonMapper do Spring Boot ja traz o mixin que achata properties no
+        // JSON do ProblemDetail (RFC 7807), como o controller advice faz.
+        jsonMapper.writeValue(response.getOutputStream(), problem);
+    }
+}

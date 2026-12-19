@@ -36,6 +36,8 @@ public class TransferController {
             @ApiResponse(responseCode = "201", description = "Transferencia concluida"),
             @ApiResponse(responseCode = "400",
                     description = "Valor ausente, zero/negativo ou com mais de 2 casas decimais"),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido"),
+            @ApiResponse(responseCode = "403", description = "A conta de origem e de outra pessoa"),
             @ApiResponse(responseCode = "404", description = "Conta de origem ou destino inexistente"),
             @ApiResponse(responseCode = "422", description = "Saldo insuficiente ou contas iguais"),
             @ApiResponse(responseCode = "409",

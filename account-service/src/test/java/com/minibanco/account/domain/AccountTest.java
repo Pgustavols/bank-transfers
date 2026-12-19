@@ -12,7 +12,7 @@ class AccountTest {
 
     @Test
     void shouldStartWithZeroBalanceAndTwoDecimals() {
-        Account account = new Account("Paulo Gustavo");
+        Account account = new Account("Paulo Gustavo", "user-1");
 
         assertEquals(0, BigDecimal.ZERO.compareTo(account.getBalance()));
         assertEquals(2, account.getBalance().scale());
@@ -20,7 +20,7 @@ class AccountTest {
 
     @Test
     void shouldIncreaseBalanceOnCredit() {
-        Account account = new Account("Paulo Gustavo");
+        Account account = new Account("Paulo Gustavo", "user-1");
 
         account.credit(new BigDecimal("100.00"));
 
@@ -29,7 +29,7 @@ class AccountTest {
 
     @Test
     void shouldDecreaseBalanceOnDebit() {
-        Account account = new Account("Paulo Gustavo");
+        Account account = new Account("Paulo Gustavo", "user-1");
         account.credit(new BigDecimal("100.00"));
 
         account.debit(new BigDecimal("30.00"));
@@ -39,7 +39,7 @@ class AccountTest {
 
     @Test
     void shouldAllowDebitOfEntireBalance() {
-        Account account = new Account("Paulo Gustavo");
+        Account account = new Account("Paulo Gustavo", "user-1");
         account.credit(new BigDecimal("50.00"));
 
         account.debit(new BigDecimal("50.00"));
@@ -49,7 +49,7 @@ class AccountTest {
 
     @Test
     void shouldRejectDebitAboveBalanceAndKeepBalanceUnchanged() {
-        Account account = new Account("Paulo Gustavo");
+        Account account = new Account("Paulo Gustavo", "user-1");
         account.credit(new BigDecimal("50.00"));
 
         InsufficientFundsException ex = assertThrows(InsufficientFundsException.class,
@@ -62,7 +62,7 @@ class AccountTest {
 
     @Test
     void shouldRejectNonPositiveAmounts() {
-        Account account = new Account("Paulo Gustavo");
+        Account account = new Account("Paulo Gustavo", "user-1");
         account.credit(new BigDecimal("10.00"));
 
         assertThrows(IllegalArgumentException.class, () -> account.credit(BigDecimal.ZERO));
@@ -70,5 +70,13 @@ class AccountTest {
         assertThrows(IllegalArgumentException.class, () -> account.debit(BigDecimal.ZERO));
         assertThrows(IllegalArgumentException.class, () -> account.debit(new BigDecimal("-1.00")));
         assertEquals(0, new BigDecimal("10.00").compareTo(account.getBalance()));
+    }
+
+    @Test
+    void shouldRecognizeOnlyTheStoredOwner() {
+        Account account = new Account("Paulo Gustavo", "user-1");
+
+        assertEquals(true, account.isOwnedBy("user-1"));
+        assertEquals(false, account.isOwnedBy("user-2"));
     }
 }

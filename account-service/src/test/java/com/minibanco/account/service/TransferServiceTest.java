@@ -5,11 +5,13 @@ import com.minibanco.account.api.dto.TransferResponse;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.domain.Transfer;
 import com.minibanco.account.event.TransferCompletedEvent;
+import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidTransferException;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.repository.TransferRepository;
+import com.minibanco.account.security.CurrentUser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -43,11 +45,24 @@ class TransferServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private CurrentUser currentUser;
+
     @InjectMocks
     private TransferService transferService;
 
+    private static final String OWNER = "user-1";
+
+    private void asOwner() {
+        when(currentUser.subject()).thenReturn(OWNER);
+    }
+
     private static Account accountWithBalance(String holderName, String balance) {
-        Account account = new Account(holderName);
+        return accountWithBalance(holderName, OWNER, balance);
+    }
+
+    private static Account accountWithBalance(String holderName, String owner, String balance) {
+        Account account = new Account(holderName, owner);
         if (new BigDecimal(balance).signum() > 0) {
             account.credit(new BigDecimal(balance));
         }
@@ -56,9 +71,10 @@ class TransferServiceTest {
 
     @Test
     void shouldTransferAmountBetweenAccounts() {
-        // Given: origem com 100.00 e destino com 0.00
+        // Given: origem do usuario autenticado; destino pode ser de outra pessoa.
+        asOwner();
         Account from = accountWithBalance("From", "100.00");
-        Account to = accountWithBalance("To", "0.00");
+        Account to = accountWithBalance("To", "other-user", "0.00");
         when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
         when(accountRepository.findById(2L)).thenReturn(Optional.of(to));
         when(transferRepository.save(any(Transfer.class)))
@@ -78,6 +94,7 @@ class TransferServiceTest {
     @Test
     void shouldPublishTransferCompletedEventAfterSavingTransfer() {
         // Given: no banco real as contas teriam id; aqui o mock nao gera id.
+        asOwner();
         Account from = accountWithBalance("From", "100.00");
         Account to = accountWithBalance("To", "0.00");
         ReflectionTestUtils.setField(from, "id", 1L);
@@ -103,6 +120,7 @@ class TransferServiceTest {
 
     @Test
     void shouldTransferEntireBalance() {
+        asOwner();
         Account from = accountWithBalance("From", "50.00");
         Account to = accountWithBalance("To", "0.00");
         when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
@@ -117,8 +135,25 @@ class TransferServiceTest {
     }
 
     @Test
+    void shouldRejectTransferFromSomeoneElsesAccount() {
+        // Given: a origem existe, mas pertence a outro usuario
+        asOwner();
+        Account from = accountWithBalance("From", "other-user", "100.00");
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
+
+        // When / Then: a transferencia e recusada antes de debitar ou salvar
+        assertThrows(AccountForbiddenException.class, () -> transferService.transfer(
+                new CreateTransferRequest(1L, 2L, new BigDecimal("10.00"))));
+
+        verify(accountRepository, never()).findById(2L);
+        verifyNoInteractions(transferRepository, eventPublisher);
+        assertEquals(0, new BigDecimal("100.00").compareTo(from.getBalance()));
+    }
+
+    @Test
     void shouldRejectTransferWithInsufficientFunds() {
         // Given: origem com 50.00 e tentativa de transferir 100.00
+        asOwner();
         Account from = accountWithBalance("From", "50.00");
         Account to = accountWithBalance("To", "0.00");
         when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
@@ -154,6 +189,7 @@ class TransferServiceTest {
 
     @Test
     void shouldThrowWhenTargetAccountDoesNotExist() {
+        asOwner();
         Account from = accountWithBalance("From", "100.00");
         when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
         when(accountRepository.findById(2L)).thenReturn(Optional.empty());

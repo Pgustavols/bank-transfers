@@ -30,6 +30,13 @@ public class Account {
     @Column(name = "holder_name", nullable = false, length = 100)
     private String holderName;
 
+    /**
+     * Dono da conta: claim {@code sub} do JWT. Quem opera a conta precisa
+     * ser este subject; caso contrario a operacao e recusada com 403.
+     */
+    @Column(name = "owner_subject", nullable = false, length = 255)
+    private String ownerSubject;
+
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal balance;
 
@@ -48,11 +55,20 @@ public class Account {
     protected Account() {
     }
 
-    public Account(String holderName) {
+    public Account(String holderName, String ownerSubject) {
+        if (ownerSubject == null || ownerSubject.isBlank()) {
+            throw new IllegalArgumentException("ownerSubject is required");
+        }
         this.holderName = holderName;
+        this.ownerSubject = ownerSubject;
         // Escala 2 fixa: dinheiro sempre com dois centavos (0.00, nao 0)
         this.balance = BigDecimal.ZERO.setScale(2);
         this.createdAt = Instant.now();
+    }
+
+    /** O subject do token e exatamente o dono gravado na conta. */
+    public boolean isOwnedBy(String subject) {
+        return ownerSubject.equals(subject);
     }
 
     /**
@@ -88,6 +104,10 @@ public class Account {
 
     public String getHolderName() {
         return holderName;
+    }
+
+    public String getOwnerSubject() {
+        return ownerSubject;
     }
 
     public BigDecimal getBalance() {
