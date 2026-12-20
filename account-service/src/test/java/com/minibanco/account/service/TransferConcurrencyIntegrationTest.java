@@ -44,6 +44,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -122,22 +123,54 @@ class TransferConcurrencyIntegrationTest {
         long fromVersionBefore = from.getVersion();
         long toVersionBefore = to.getVersion();
 
-        CountDownLatch bothInTransaction = new CountDownLatch(2);
+        // Orquestracao deterministica do conflito: uma transacao le as contas
+        // com a versao 0 e so tenta gravar depois que a outra comita. Assim o
+        // @Version falha sempre, sem depender do agendamento das threads.
+        // (Duas transacoes abertas ao mesmo tempo dependiam de sorte: se uma
+        // segurava lock de linha, a outra esperava e o latch estourava.)
+        CountDownLatch staleVersionLoaded = new CountDownLatch(1);
+        CountDownLatch winnerCommitted = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(2);
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+
+        // Perdedora: le a versao 0, espera o commit da vencedora e entao grava.
         // Chaves diferentes: sao duas transferencias independentes disputando a conta.
-        Callable<Boolean> firstAttempt = () -> runAsSubject(OWNER, () -> attemptTransfer(
-                from, to, new BigDecimal("30.00"), "concurrent-transfer-1", bothInTransaction));
-        Callable<Boolean> secondAttempt = () -> runAsSubject(OWNER, () -> attemptTransfer(
-                from, to, new BigDecimal("30.00"), "concurrent-transfer-2", bothInTransaction));
+        Callable<Boolean> staleAttempt = () -> runAsSubject(OWNER, () -> {
+            try {
+                transaction.executeWithoutResult(status -> {
+                    accountRepository.findById(from.getId()).orElseThrow();
+                    accountRepository.findById(to.getId()).orElseThrow();
+                    staleVersionLoaded.countDown();
+                    awaitAll(winnerCommitted);
+                    transferService.transfer(new CreateTransferRequest(
+                            from.getId(), to.getId(), new BigDecimal("30.00")), "concurrent-transfer-2");
+                });
+                return true;
+            } catch (OptimisticLockingFailureException ex) {
+                return false;
+            }
+        });
+
+        // Vencedora: so comeca depois que a perdedora ja leu a versao 0.
+        Callable<Boolean> winnerAttempt = () -> runAsSubject(OWNER, () -> {
+            awaitAll(staleVersionLoaded);
+            try {
+                transaction.executeWithoutResult(status -> transferService.transfer(
+                        new CreateTransferRequest(from.getId(), to.getId(), new BigDecimal("30.00")),
+                        "concurrent-transfer-1"));
+            } finally {
+                winnerCommitted.countDown();
+            }
+            return true;
+        });
 
         try {
-            Future<Boolean> first = executor.submit(firstAttempt);
-            Future<Boolean> second = executor.submit(secondAttempt);
+            Future<Boolean> stale = executor.submit(staleAttempt);
+            Future<Boolean> winner = executor.submit(winnerAttempt);
 
-            int successes = (first.get(30, TimeUnit.SECONDS) ? 1 : 0)
-                    + (second.get(30, TimeUnit.SECONDS) ? 1 : 0);
-
-            assertEquals(1, successes, "exactly one concurrent transfer should commit");
+            assertTrue(winner.get(30, TimeUnit.SECONDS), "the first transfer should commit");
+            assertFalse(stale.get(30, TimeUnit.SECONDS),
+                    "the transfer with a stale version should fail with optimistic lock");
         } finally {
             executor.shutdownNow();
         }
@@ -233,27 +266,6 @@ class TransferConcurrencyIntegrationTest {
         }
     }
 
-    private boolean attemptTransfer(Account from,
-                                    Account to,
-                                    BigDecimal amount,
-                                    String idempotencyKey,
-                                    CountDownLatch bothInTransaction) throws Exception {
-        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
-        try {
-            transaction.executeWithoutResult(status -> {
-                transferService.transfer(new CreateTransferRequest(
-                        from.getId(), to.getId(), amount), idempotencyKey);
-                // Segura as duas transacoes abertas depois de lerem version 0.
-                // Quando ambas sairem daqui, as duas vao tentar commitar.
-                bothInTransaction.countDown();
-                awaitAll(bothInTransaction);
-            });
-            return true;
-        } catch (OptimisticLockingFailureException ex) {
-            return false;
-        }
-    }
-
     private Account createAccountWithBalance(String holderName, String ownerSubject, String initialBalance) {
         Account account = accountRepository.save(new Account(holderName, ownerSubject));
         BigDecimal balance = new BigDecimal(initialBalance);
@@ -292,13 +304,32 @@ class TransferConcurrencyIntegrationTest {
 
     private static void awaitAll(CountDownLatch latch) {
         try {
-            if (!latch.await(10, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("timed out waiting for concurrent transactions");
+            if (!latch.await(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException(
+                        "timed out waiting for concurrent transactions" + threadDump());
             }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted while waiting for concurrent transactions", ex);
         }
+    }
+
+    /**
+     * Stack traces das threads do executor: se um latch estourar de novo no CI,
+     * a mensagem mostra onde a outra thread estava parada (lock, I/O etc.).
+     */
+    private static String threadDump() {
+        StringBuilder dump = new StringBuilder();
+        Thread.getAllStackTraces().forEach((thread, stack) -> {
+            if (thread.getName().startsWith("pool-")) {
+                dump.append(System.lineSeparator())
+                        .append(thread.getName()).append(" [").append(thread.getState()).append(']');
+                for (StackTraceElement element : stack) {
+                    dump.append(System.lineSeparator()).append("    at ").append(element);
+                }
+            }
+        });
+        return dump.toString();
     }
 
     @TestConfiguration
