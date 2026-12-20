@@ -8,6 +8,7 @@ import com.minibanco.account.exception.InvalidIdempotencyKeyException;
 import com.minibanco.account.exception.InvalidTransferException;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.ProblemDetail;
 import org.springframework.validation.BindingResult;
@@ -85,11 +86,18 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void shouldMapOptimisticLockTo409() {
-        ProblemDetail problem = handler.handleOptimisticLock(new OptimisticLockingFailureException("conflict"));
+    void shouldMapConcurrencyFailureTo409() {
+        ProblemDetail optimistic = handler.handleConcurrencyFailure(
+                new OptimisticLockingFailureException("conflict"));
+        assertEquals(409, optimistic.getStatus());
+        assertEquals("Concurrent modification", optimistic.getTitle());
 
-        assertEquals(409, problem.getStatus());
-        assertEquals("Concurrent modification", problem.getTitle());
+        // Deadlock/lock timeout tambem e ConcurrencyFailureException: deve ser 409,
+        // nao 500, para o cliente poder tentar de novo.
+        ProblemDetail deadlock = handler.handleConcurrencyFailure(
+                new CannotAcquireLockException("deadlock"));
+        assertEquals(409, deadlock.getStatus());
+        assertEquals("Concurrent modification", deadlock.getTitle());
     }
 
     @Test

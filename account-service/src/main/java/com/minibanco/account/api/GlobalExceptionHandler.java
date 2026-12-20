@@ -6,7 +6,7 @@ import com.minibanco.account.exception.IdempotencyKeyConflictException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidIdempotencyKeyException;
 import com.minibanco.account.exception.InvalidTransferException;
-import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -96,8 +96,8 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
-    @ExceptionHandler(OptimisticLockingFailureException.class)
-    public ProblemDetail handleOptimisticLock(OptimisticLockingFailureException ex) {
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    public ProblemDetail handleConcurrencyFailure(ConcurrencyFailureException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.CONFLICT,
                 "The account was modified by another operation. Please try again.");

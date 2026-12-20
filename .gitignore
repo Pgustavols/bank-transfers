@@ -1,5 +1,7 @@
-﻿# Segredos e arquivos locais
+# Segredos e arquivos locais
 .env
+.env.*
+!.env.example
 *.log
 
 # IDE
