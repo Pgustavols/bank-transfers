@@ -41,10 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * idempotencia (evento reentregue) e o caminho de retry ate a DLT.
  */
 @SpringBootTest(properties = {
-        "spring.datasource.password=testcontainers",
-        // O notification-service e consumidor; nos testes ele tambem produz o evento.
-        "spring.kafka.producer.value-serializer=org.springframework.kafka.support.serializer.JacksonJsonSerializer",
-        "spring.kafka.producer.properties.spring.json.add.type.headers=false"
+        "spring.datasource.password=testcontainers"
 })
 @Testcontainers
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
