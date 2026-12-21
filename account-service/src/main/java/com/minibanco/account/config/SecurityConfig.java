@@ -13,7 +13,10 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtDecoders;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.util.StringUtils;
 import tools.jackson.databind.json.JsonMapper;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -64,14 +67,28 @@ public class SecurityConfig {
      * {@code JwtDecoders.fromIssuerLocation} fala com o Keycloak na hora de
      * criar o bean. Adiamos isso para o primeiro token, senao a API nao sobe
      * enquanto o Keycloak estiver desligado.
+     *
+     * <p>Quando {@code jwk-set-uri} esta configurado (Docker/Kubernetes), o
+     * issuer publico continua sendo o do token, mas as chaves publicas sao
+     * buscadas pelo endereco interno do Keycloak.
      */
     @Bean
     JwtDecoder jwtDecoder(
-            @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer) {
+            @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer,
+            @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri:}") String jwkSetUri) {
         AtomicReference<JwtDecoder> delegate = new AtomicReference<>();
         return token -> delegate
-                .updateAndGet(current -> current != null ? current : JwtDecoders.fromIssuerLocation(issuer))
+                .updateAndGet(current -> current != null ? current : createDecoder(issuer, jwkSetUri))
                 .decode(token);
+    }
+
+    private static JwtDecoder createDecoder(String issuer, String jwkSetUri) {
+        if (!StringUtils.hasText(jwkSetUri)) {
+            return JwtDecoders.fromIssuerLocation(issuer);
+        }
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(issuer));
+        return decoder;
     }
 
     private void writeProblem(HttpServletResponse response,
