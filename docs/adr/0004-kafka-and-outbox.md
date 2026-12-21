@@ -32,6 +32,14 @@ não a queda do broker. Na Etapa 11 o fluxo passou para o padrão **Outbox**:
   1s → 2s) em `transfer-completed-retry-0/1` e, se todas falharem, publica em
   `transfer-completed-dlt`, onde o `@DltHandler` registra o erro para
   alerta/reprocessamento manual.
+- **JSON malformado não trava o consumidor:** o desserializador JSON é
+  embrulhado em `ErrorHandlingDeserializer`, então um payload inválido vira
+  erro de registro e vai direto para a DLT em vez de o `poll` falhar para
+  sempre no mesmo offset. O produtor de retry/DLT usa
+  `DelegatingByTypeSerializer` (`byte[]` → `ByteArraySerializer` para o JSON
+  cru; objeto → `JacksonJsonSerializer` para eventos já desserializados que
+  falharam no listener). Provado por
+  `NotificationPoisonMessageIntegrationTest`.
 
 ## Alternativas consideradas
 
@@ -62,3 +70,9 @@ não a queda do broker. Na Etapa 11 o fluxo passou para o padrão **Outbox**:
 - Ruim: a tabela cresce sem limite; produção exige expurgo das linhas já
   publicadas. Com várias instâncias do account-service, o publicador atual
   pode enviar a mesma linha duas vezes (aceitável graças à idempotência).
+- Ruim: `outbox_event` e `notification` crescem sem limite; produção exige
+  expurgo/arquivamento das linhas antigas.
+- Ruim: não há teste de contrato ligando `account-service` e
+  `notification-service`. Se o JSON do evento mudar de um lado só, nenhum
+  teste avisa; por isso ficou fora do escopo (ver "o que eu faria diferente"
+  no README).
