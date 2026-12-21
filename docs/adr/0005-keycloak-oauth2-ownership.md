@@ -18,6 +18,12 @@ dono, e qualquer operação em conta de outra pessoa retorna **403**; sem token
 retorna **401**. A regra vive no serviço (`Account.isOwnedBy`), não no
 controller.
 
+Em Docker o endereço público do issuer (`http://localhost:8082/...`) não é o
+mesmo que o container enxerga. Por isso o `account-service` aceita
+`KEYCLOAK_JWK_SET_URI` (opcional, usado no Compose como
+`http://keycloak:8080/...`) para buscar as chaves públicas pelo nome interno do
+Keycloak, enquanto continua validando a claim `iss` contra o issuer público.
+
 O client `minibanco-cli` é público (sem segredo), com *direct access grants*
 para o Swagger em desenvolvimento. As *web origins* incluem
 `localhost:4200` (futuro frontend) e `localhost:8080` (Swagger), porque o
