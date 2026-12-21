@@ -9,15 +9,29 @@ commit, o evento se perde e o saldo muda sem notificação.
 
 ## Decisão
 
-Publicar o evento `transfer-completed` no Kafka **depois do commit**, com
-`@TransactionalEventListener(phase = AFTER_COMMIT)`. Se a transação falhar ou
-o lock otimista recusar o commit, nada é publicado.
+Na Etapa 8 o evento era publicado direto com
+`@TransactionalEventListener(phase = AFTER_COMMIT)`: resolvia o rollback, mas
+não a queda do broker. Na Etapa 11 o fluxo passou para o padrão **Outbox**:
 
-A publicação direta é uma etapa intermediária. A decisão de arquitetura é
-migrar para o padrão **Outbox** na Etapa 11: gravar o evento na mesma
-transação da transferência (`outbox_event`) e um publicador lê a tabela e
-envia ao Kafka com retry e backoff. O consumidor também passa a ser
-idempotente (chave do evento), e falhas persistentes vão para uma **DLQ**.
+- **Escrita atômica:** o `TransferService` grava `transfer-completed` na
+  tabela `outbox_event` (migração `V6`, uma linha por transferência, com
+  `UNIQUE (event_type, aggregate_id)`) na **mesma transação** do débito e do
+  crédito. Se o commit falhar, a linha some junto; nenhum evento é emitido.
+- **Publicação:** o `OutboxPublisher` roda a cada segundo
+  (`outbox.publish-interval-ms`), lê até 50 linhas com `published_at IS NULL`
+  em ordem de `id`, envia a chave `aggregate_id` e o `payload` JSON ao Kafka e
+  marca `published_at` só depois do `send(...).get(timeout)`. Se o broker
+  falhar, a linha continua pendente e é tentada de novo no próximo ciclo.
+  Entrega **at-least-once**.
+- **Consumidor idempotente:** o `notification-service` verifica
+  `notification.transfer_id` antes de gravar (`UNIQUE (transfer_id)` na
+  migração `V2`). Evento reentregue devolve a notificação existente sem criar
+  outra; a constraint cobre duas instâncias consumindo ao mesmo tempo (a
+  perdedora falha, o retry tenta de novo e encontra a linha).
+- **Retry e DLQ:** o listener usa `@RetryableTopic` (3 tentativas, backoff
+  1s → 2s) em `transfer-completed-retry-0/1` e, se todas falharem, publica em
+  `transfer-completed-dlt`, onde o `@DltHandler` registra o erro para
+  alerta/reprocessamento manual.
 
 ## Alternativas consideradas
 
@@ -26,13 +40,25 @@ idempotente (chave do evento), e falhas persistentes vão para uma **DLQ**.
   ou perde a notificação.
 - **Publicar antes do commit**: o evento pode sair para uma transferência
   que depois sofre rollback.
+- **Publicar direto com `AFTER_COMMIT` e retry em memória**: simples, mas o
+  retry morre se o processo reiniciar e continua perdendo o evento quando o
+  broker está indisponível no commit.
 - **Outbox desde o início**: correto, mas a Etapa 8 tinha o objetivo de
-  entender o Kafka primeiro; o outbox entra depois, com o problema na mão.
+  entender o Kafka primeiro; o outbox entrou depois, com o problema na mão.
+- **`SELECT ... FOR UPDATE SKIP LOCKED` no publicador**: evita dois pods
+  publicarem a mesma linha e escala horizontalmente; deixado para quando
+  houver mais de uma instância, já que o consumidor é idempotente.
 
 ## Consequências
 
-- Bom: hoje o fluxo é simples e o evento sai só de transações commitadas.
-- Ruim (hoje): falha do broker após o commit perde o evento.
-- Bom (Etapa 11): outbox fecha essa janela e permite retry/DLQ.
-- Ruim (Etapa 11): mais uma tabela, um publicador agendado e um consumidor
-  idempotente para manter.
+- Bom: nenhuma janela entre commit e intenção de publicar; falha do broker
+  atrasa a notificação, não a perde.
+- Bom: entrega at-least-once + consumidor idempotente = efeito exactly-once
+  na prática, com testes em SQL Server e Kafka reais.
+- Bom: falhas persistentes ficam na DLT em vez de travar a partição para
+  sempre.
+- Ruim: mais uma tabela (`outbox_event`), um publicador agendado e tópicos
+  extras (`-retry-*`, `-dlt`) para operar e monitorar.
+- Ruim: a tabela cresce sem limite; produção exige expurgo das linhas já
+  publicadas. Com várias instâncias do account-service, o publicador atual
+  pode enviar a mesma linha duas vezes (aceitável graças à idempotência).

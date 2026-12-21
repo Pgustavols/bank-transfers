@@ -9,7 +9,7 @@ guardar o **porquê** — o código já mostra o **como**.
 | [0001](0001-optimistic-locking.md) | Lock otimista (`@Version`) nas contas | Aceito |
 | [0002](0002-sql-server.md) | SQL Server 2022 como banco | Aceito |
 | [0003](0003-balance-on-account.md) | Saldo na conta, sem ledger de dupla entrada | Aceito |
-| [0004](0004-kafka-and-outbox.md) | Kafka para notificações e outbox para publicar | Aceito (outbox na Etapa 11) |
+| [0004](0004-kafka-and-outbox.md) | Kafka para notificações e outbox para publicar | Aceito |
 | [0005](0005-keycloak-oauth2-ownership.md) | Keycloak (OAuth2) e autorização por dono | Aceito |
 | [0006](0006-idempotency-keys.md) | `Idempotency-Key` nas operações que movimentam dinheiro | Aceito |
 | [0007](0007-swagger-password-flow.md) | Login do Swagger UI com password flow (só em dev) | Aceito |
