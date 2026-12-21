@@ -5,14 +5,20 @@ import com.minibanco.notification.event.TransferCompletedEvent;
 import com.minibanco.notification.service.NotificationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.kafka.annotation.BackOff;
+import org.springframework.kafka.annotation.DltHandler;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.annotation.RetryableTopic;
+import org.springframework.kafka.retrytopic.TopicSuffixingStrategy;
 import org.springframework.stereotype.Component;
 
 /**
  * Consome o evento {@code transfer-completed} do Kafka.
  *
- * <p>Versao simples da Etapa 8: cada mensagem vira uma notificacao gravada.
- * Idempotencia do consumidor, retry com backoff e DLQ ficam para a Etapa 11.
+ * <p>A gravacao e idempotente (ver {@link NotificationService#record}). Falhas
+ * temporarias, como o banco fora do ar, sao reprocessadas com backoff
+ * exponencial em topicos de retry ({@code transfer-completed-retry-0/1}); se
+ * as tentativas se esgotarem, a mensagem vai para {@code transfer-completed-dlt}.
  */
 @Component
 public class TransferCompletedConsumer {
@@ -25,10 +31,31 @@ public class TransferCompletedConsumer {
         this.notificationService = notificationService;
     }
 
+    /**
+     * 3 tentativas no total: a original + 2 retries (1s e 2s de espera).
+     *
+     * <p>Os topicos de retry e a DLT sao criados automaticamente pelo Spring
+     * Kafka; o nome da DLT e {@code transfer-completed-dlt}.
+     */
+    @RetryableTopic(
+            attempts = "3",
+            backOff = @BackOff(delay = 1000, multiplier = 2.0),
+            topicSuffixingStrategy = TopicSuffixingStrategy.SUFFIX_WITH_INDEX_VALUE)
     @KafkaListener(topics = TransferCompletedEvent.TOPIC,
             groupId = "${spring.kafka.consumer.group-id}")
     public void onTransferCompleted(TransferCompletedEvent event) {
         NotificationResponse saved = notificationService.record(event);
         log.info("Notification {} recorded for transfer {}", saved.id(), saved.transferId());
+    }
+
+    /**
+     * Chamado depois que a mensagem ja foi publicada na DLT. Aqui so
+     * registramos o erro; em producao seria o ponto de alerta e
+     * reprocessamento manual.
+     */
+    @DltHandler
+    public void onTransferCompletedDeadLetter(TransferCompletedEvent event) {
+        log.error("Transfer-completed event moved to DLT after retries: transfer {}",
+                event.transferId());
     }
 }

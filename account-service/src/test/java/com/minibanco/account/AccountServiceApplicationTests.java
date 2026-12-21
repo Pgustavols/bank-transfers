@@ -10,8 +10,10 @@ import org.testcontainers.utility.DockerImageName;
 
 @SpringBootTest(properties = {
 		"spring.datasource.password=testcontainers",
-		// O teste de contexto nao precisa de Kafka: desliga a criacao do topico.
-		"spring.kafka.admin.auto-create=false"
+		// O teste de contexto nao precisa de Kafka: desliga a criacao do topico
+		// e o publicador do outbox.
+		"spring.kafka.admin.auto-create=false",
+		"outbox.publisher.enabled=false"
 })
 @Testcontainers
 class AccountServiceApplicationTests {

@@ -3,6 +3,7 @@ package com.minibanco.account.service;
 import com.minibanco.account.api.dto.CreateTransferRequest;
 import com.minibanco.account.api.dto.TransferResponse;
 import com.minibanco.account.domain.Account;
+import com.minibanco.account.domain.OutboxEvent;
 import com.minibanco.account.domain.Transfer;
 import com.minibanco.account.event.TransferCompletedEvent;
 import com.minibanco.account.exception.AccountForbiddenException;
@@ -10,6 +11,7 @@ import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidTransferException;
 import com.minibanco.account.repository.AccountRepository;
+import com.minibanco.account.repository.OutboxEventRepository;
 import com.minibanco.account.repository.TransferRepository;
 import com.minibanco.account.security.CurrentUser;
 import org.junit.jupiter.api.Test;
@@ -18,14 +20,15 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -46,7 +49,10 @@ class TransferServiceTest {
     private TransferRepository transferRepository;
 
     @Mock
-    private ApplicationEventPublisher eventPublisher;
+    private OutboxEventRepository outboxEventRepository;
+
+    @Mock
+    private JsonMapper jsonMapper;
 
     @Mock
     private CurrentUser currentUser;
@@ -105,8 +111,8 @@ class TransferServiceTest {
     }
 
     @Test
-    void shouldPublishTransferCompletedEventAfterSavingTransfer() {
-        // Given: no banco real as contas teriam id; aqui o mock nao gera id.
+    void shouldRecordTransferCompletedEventInOutbox() {
+        // Given: no banco real as contas e a transferencia teriam id; aqui o mock nao gera id.
         asOwner();
         runIdempotentOperation();
         Account from = accountWithBalance("From", "100.00");
@@ -115,21 +121,35 @@ class TransferServiceTest {
         ReflectionTestUtils.setField(to, "id", 2L);
         when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
         when(accountRepository.findById(2L)).thenReturn(Optional.of(to));
-        when(transferRepository.save(any(Transfer.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(transferRepository.save(any(Transfer.class))).thenAnswer(invocation -> {
+            Transfer transfer = invocation.getArgument(0);
+            ReflectionTestUtils.setField(transfer, "id", 7L);
+            return transfer;
+        });
+        when(jsonMapper.writeValueAsString(any(TransferCompletedEvent.class)))
+                .thenReturn("{\"transferId\":7}");
 
         // When
         transferService.transfer(new CreateTransferRequest(1L, 2L, new BigDecimal("30.00")), "transfer-2");
 
-        // Then: o evento de dominio e publicado para o listener enviar ao Kafka
+        // Then: o evento e serializado e gravado no outbox na mesma operacao
         ArgumentCaptor<TransferCompletedEvent> eventCaptor =
                 ArgumentCaptor.forClass(TransferCompletedEvent.class);
-        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        verify(jsonMapper).writeValueAsString(eventCaptor.capture());
         TransferCompletedEvent event = eventCaptor.getValue();
+        assertEquals(7L, event.transferId());
         assertEquals(1L, event.fromAccountId());
         assertEquals(2L, event.toAccountId());
         assertEquals(0, new BigDecimal("30.00").compareTo(event.amount()));
         assertNotNull(event.occurredAt());
+
+        ArgumentCaptor<OutboxEvent> outboxCaptor = ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxEventRepository).save(outboxCaptor.capture());
+        OutboxEvent outboxEvent = outboxCaptor.getValue();
+        assertEquals(TransferCompletedEvent.TOPIC, outboxEvent.getEventType());
+        assertEquals(7L, outboxEvent.getAggregateId());
+        assertEquals("{\"transferId\":7}", outboxEvent.getPayload());
+        assertFalse(outboxEvent.isPublished());
     }
 
     @Test
@@ -162,7 +182,7 @@ class TransferServiceTest {
                 new CreateTransferRequest(1L, 2L, new BigDecimal("10.00")), "transfer-4"));
 
         verify(accountRepository, never()).findById(2L);
-        verifyNoInteractions(transferRepository, eventPublisher);
+        verifyNoInteractions(transferRepository, outboxEventRepository, jsonMapper);
         assertEquals(0, new BigDecimal("100.00").compareTo(from.getBalance()));
     }
 
@@ -182,7 +202,7 @@ class TransferServiceTest {
 
         // Nada deve ser gravado quando a regra falha
         verify(transferRepository, never()).save(any(Transfer.class));
-        verifyNoInteractions(eventPublisher);
+        verifyNoInteractions(outboxEventRepository, jsonMapper);
     }
 
     @Test
@@ -191,7 +211,7 @@ class TransferServiceTest {
         assertThrows(InvalidTransferException.class, () -> transferService.transfer(
                 new CreateTransferRequest(1L, 1L, new BigDecimal("10.00")), "transfer-6"));
 
-        verifyNoInteractions(accountRepository, transferRepository, eventPublisher);
+        verifyNoInteractions(accountRepository, transferRepository, outboxEventRepository, jsonMapper);
     }
 
     @Test
@@ -203,7 +223,7 @@ class TransferServiceTest {
                 new CreateTransferRequest(1L, 2L, new BigDecimal("10.00")), "transfer-7"));
 
         verify(transferRepository, never()).save(any(Transfer.class));
-        verifyNoInteractions(eventPublisher);
+        verifyNoInteractions(outboxEventRepository, jsonMapper);
     }
 
     @Test
@@ -218,7 +238,7 @@ class TransferServiceTest {
                 new CreateTransferRequest(1L, 2L, new BigDecimal("10.00")), "transfer-8"));
 
         verify(transferRepository, never()).save(any(Transfer.class));
-        verifyNoInteractions(eventPublisher);
+        verifyNoInteractions(outboxEventRepository, jsonMapper);
         // Origem nao pode ser debitada quando o destino nao existe
         assertEquals(0, new BigDecimal("100.00").compareTo(from.getBalance()));
     }

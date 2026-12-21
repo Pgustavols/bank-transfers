@@ -38,7 +38,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "spring.datasource.password=testcontainers",
         // Nenhum teste aqui deve publicar evento no Kafka.
-        "spring.kafka.admin.auto-create=false"
+        "spring.kafka.admin.auto-create=false",
+        // Sem o publicador do outbox: estes testes nao tem broker Kafka.
+        "outbox.publisher.enabled=false"
 })
 @AutoConfigureMockMvc
 @Testcontainers
