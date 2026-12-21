@@ -45,21 +45,19 @@ bank-transfers/
 ## Comandos úteis
 
 ```bash
-# Primeira vez: criar o .env a partir do exemplo e preencher MSSQL_SA_PASSWORD
+# Primeira vez: criar o .env a partir do exemplo e preencher as senhas
 cp .env.example .env
 
-# Infraestrutura local
-docker compose up -d
+# Aplicacao completa em containers (Etapa 12): build + SQL Server + Kafka +
+# Keycloak + account-service + notification-service, respeitando healthchecks.
+docker compose up -d --build
+docker compose ps
 docker compose down
 
-# Criar os bancos (primeira vez e depois de `docker compose down -v`)
-# Cada microsservico tem o proprio banco no mesmo SQL Server.
-# A senha fica no .env e o Compose a injeta no container; por isso o sqlcmd
-# roda dentro do container usando a variável de ambiente dele.
-docker exec minibanco-sqlserver bash -c \
-  '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "CREATE DATABASE minibanco"'
-docker exec minibanco-sqlserver bash -c \
-  '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "CREATE DATABASE minibanco_notifications"'
+# So a infraestrutura, para rodar os servicos na maquina via ./mvnw:
+# O sqlserver-init cria os dois bancos (minibanco e minibanco_notifications)
+# de forma idempotente e sai; os apps locais usam localhost:1433/9092/8082.
+docker compose up -d sqlserver sqlserver-init kafka keycloak
 
 # Aplicação (dentro de account-service/ ou notification-service/)
 # Testes de integração sobem SQL Server e Kafka efêmeros via Testcontainers;
@@ -134,7 +132,7 @@ Ordem deliberada:
 - [x] 9. OAuth2 com Keycloak, **com autorização por dono** (`owner_subject`, 403 em conta de outra pessoa)
 - [x] 10. `Idempotency-Key` nos POSTs que movimentam dinheiro, com teste de requisição repetida e simultânea
 - [x] 11. Outbox + consumer idempotente, depois retry com backoff e DLQ
-- [ ] 12. Dockerfiles (multi-stage, usuário não-root, healthcheck) e aplicação completa no Docker Compose
+- [x] 12. Dockerfiles (multi-stage, usuário não-root, healthcheck) e aplicação completa no Docker Compose
 - [ ] 13. Deploy no Kubernetes local (liveness/readiness com o Actuator)
 - [ ] 14. README (diagrama de arquitetura, tabela de erros, como rodar) + ADRs curtos + seção "o que eu faria diferente"
 - [ ] 15. Frontend Angular mínimo: login pelo Keycloak, contas, depósito e transferência (mostrando os erros `ProblemDetail` da API) e lista de notificações. Exige CORS no Spring e `GET /notifications` no notification-service. Depois, atualizar o README com um GIF

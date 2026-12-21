@@ -23,19 +23,44 @@ services:
       retries: 10
       start_period: 30s
 
+  sqlserver-init:
+    # A imagem do SQL Server nao cria bancos automaticamente. Este servico
+    # roda uma vez, depois que o banco esta saudavel, e cria os dois bancos
+    # (um por microsservico) de forma idempotente.
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?defina MSSQL_SA_PASSWORD no arquivo .env}"
+    entrypoint: ["/bin/bash", "-c"]
+    # Cada CREATE DATABASE roda no proprio lote/batch do sqlcmd (o SQL Server
+    # exige isso) e -b faz o sqlcmd devolver erro se a criacao falhar.
+    command:
+      - |
+        set -e
+        /opt/mssql-tools18/bin/sqlcmd -C -b -S sqlserver -U sa -P "$$MSSQL_SA_PASSWORD" \
+          -Q "IF DB_ID(N'minibanco') IS NULL CREATE DATABASE minibanco"
+        /opt/mssql-tools18/bin/sqlcmd -C -b -S sqlserver -U sa -P "$$MSSQL_SA_PASSWORD" \
+          -Q "IF DB_ID(N'minibanco_notifications') IS NULL CREATE DATABASE minibanco_notifications"
+    restart: "no"
+
   kafka:
     image: apache/kafka:4.4.0
     container_name: minibanco-kafka
     # Kafka em modo KRaft (sem ZooKeeper), um unico no que e broker e controller.
+    # Dois listeners:
+    # - PLAINTEXT (localhost:9092): apps rodando na maquina (mvnw spring-boot:run);
+    # - INTERNAL (kafka:29092): containers do proprio Compose.
     # Sem volume por enquanto: os eventos vivem enquanto o container existir.
     environment:
       KAFKA_NODE_ID: "1"
       KAFKA_PROCESS_ROLES: "broker,controller"
-      KAFKA_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093"
-      # Anunciado como localhost para os servicos na maquina acessarem via porta mapeada.
-      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://localhost:9092"
+      KAFKA_LISTENERS: "PLAINTEXT://:9092,INTERNAL://:29092,CONTROLLER://:9093"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://localhost:9092,INTERNAL://kafka:29092"
       KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,INTERNAL:PLAINTEXT"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
       KAFKA_CONTROLLER_QUORUM_VOTERS: "1@localhost:9093"
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
@@ -66,10 +91,88 @@ services:
       # O token precisa dizer que o issuer e localhost:8082 (porta do host),
       # nao a 8080 de dentro do container. Senao a API recusa o JWT.
       KC_HOSTNAME: http://localhost:8082
+      # Endpoint /health/ready na porta de management (9000), usado pelo healthcheck.
+      KC_HEALTH_ENABLED: "true"
     ports:
       - "127.0.0.1:8082:8080"
     volumes:
       - ./keycloak/minibanco-realm.json:/opt/keycloak/data/import/minibanco-realm.json
+    healthcheck:
+      # A imagem nao traz curl nem wget; o bash faz a requisicao HTTP na mao.
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q 200",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  account-service:
+    build:
+      context: ./account-service
+    image: minibanco/account-service:local
+    container_name: minibanco-account-service
+    depends_on:
+      sqlserver-init:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      # Dentro da rede do Compose os servicos usam o nome do servico, nao localhost.
+      DB_URL: "jdbc:sqlserver://sqlserver:1433;databaseName=minibanco;encrypt=true;trustServerCertificate=true"
+      DB_USERNAME: sa
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?defina MSSQL_SA_PASSWORD no arquivo .env}"
+      KAFKA_BOOTSTRAP_SERVERS: "kafka:29092"
+      # O issuer do token e o endereco publico (browser/Swagger), mas as chaves
+      # publicas sao buscadas pelo nome interno do Keycloak.
+      KEYCLOAK_ISSUER_URI: "http://localhost:8082/realms/minibanco"
+      KEYCLOAK_JWK_SET_URI: "http://keycloak:8080/realms/minibanco/protocol/openid-connect/certs"
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+
+  notification-service:
+    build:
+      context: ./notification-service
+    image: minibanco/notification-service:local
+    container_name: minibanco-notification-service
+    depends_on:
+      sqlserver-init:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+    environment:
+      NOTIFICATION_DB_URL: "jdbc:sqlserver://sqlserver:1433;databaseName=minibanco_notifications;encrypt=true;trustServerCertificate=true"
+      DB_USERNAME: sa
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?defina MSSQL_SA_PASSWORD no arquivo .env}"
+      KAFKA_BOOTSTRAP_SERVERS: "kafka:29092"
+    ports:
+      - "127.0.0.1:8081:8081"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -q -O /dev/null http://127.0.0.1:8081/actuator/health || exit 1",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
 
 volumes:
   sqlserver-data:
