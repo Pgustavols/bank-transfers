@@ -10,13 +10,16 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -35,6 +38,7 @@ class NotificationServiceTest {
         Instant occurredAt = Instant.parse("2026-12-17T12:00:00Z");
         TransferCompletedEvent event = new TransferCompletedEvent(
                 42L, 1L, 2L, new BigDecimal("30.00"), occurredAt);
+        when(notificationRepository.findByTransferId(42L)).thenReturn(Optional.empty());
         when(notificationRepository.save(any(Notification.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -55,5 +59,24 @@ class NotificationServiceTest {
         assertEquals(42L, response.transferId());
         assertEquals(0, new BigDecimal("30.00").compareTo(response.amount()));
         assertEquals(occurredAt, response.occurredAt());
+    }
+
+    @Test
+    void shouldReturnExistingNotificationWhenSameEventIsDeliveredAgain() {
+        // Given: a transferencia 42 ja foi notificada (reentrega do evento)
+        Instant occurredAt = Instant.parse("2026-12-17T12:00:00Z");
+        TransferCompletedEvent event = new TransferCompletedEvent(
+                42L, 1L, 2L, new BigDecimal("30.00"), occurredAt);
+        Notification existing = new Notification(42L, 1L, 2L, new BigDecimal("30.00"), occurredAt);
+        ReflectionTestUtils.setField(existing, "id", 5L);
+        when(notificationRepository.findByTransferId(42L)).thenReturn(Optional.of(existing));
+
+        // When
+        NotificationResponse response = notificationService.record(event);
+
+        // Then: devolve a notificacao existente sem gravar uma segunda linha
+        verify(notificationRepository, never()).save(any(Notification.class));
+        assertEquals(5L, response.id());
+        assertEquals(42L, response.transferId());
     }
 }
