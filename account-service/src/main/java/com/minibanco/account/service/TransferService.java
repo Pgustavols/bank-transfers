@@ -3,16 +3,18 @@ package com.minibanco.account.service;
 import com.minibanco.account.api.dto.CreateTransferRequest;
 import com.minibanco.account.api.dto.TransferResponse;
 import com.minibanco.account.domain.Account;
+import com.minibanco.account.domain.OutboxEvent;
 import com.minibanco.account.domain.Transfer;
 import com.minibanco.account.event.TransferCompletedEvent;
 import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InvalidTransferException;
 import com.minibanco.account.repository.AccountRepository;
+import com.minibanco.account.repository.OutboxEventRepository;
 import com.minibanco.account.repository.TransferRepository;
 import com.minibanco.account.security.CurrentUser;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Transferencia entre contas.
@@ -25,18 +27,21 @@ public class TransferService {
 
     private final AccountRepository accountRepository;
     private final TransferRepository transferRepository;
-    private final ApplicationEventPublisher eventPublisher;
+    private final OutboxEventRepository outboxEventRepository;
+    private final JsonMapper jsonMapper;
     private final CurrentUser currentUser;
     private final IdempotencyService idempotencyService;
 
     public TransferService(AccountRepository accountRepository,
                            TransferRepository transferRepository,
-                           ApplicationEventPublisher eventPublisher,
+                           OutboxEventRepository outboxEventRepository,
+                           JsonMapper jsonMapper,
                            CurrentUser currentUser,
                            IdempotencyService idempotencyService) {
         this.accountRepository = accountRepository;
         this.transferRepository = transferRepository;
-        this.eventPublisher = eventPublisher;
+        this.outboxEventRepository = outboxEventRepository;
+        this.jsonMapper = jsonMapper;
         this.currentUser = currentUser;
         this.idempotencyService = idempotencyService;
     }
@@ -65,10 +70,21 @@ public class TransferService {
 
             Transfer transfer = transferRepository.save(
                     new Transfer(from.getId(), to.getId(), request.amount()));
-            // Evento de dominio: o listener com @TransactionalEventListener so
-            // publica no Kafka depois que esta transacao fizer commit.
-            eventPublisher.publishEvent(TransferCompletedEvent.from(transfer));
+            // Outbox: o evento entra na MESMA transacao do debito/credito.
+            // Se o commit falhar (ex.: lock otimista), a linha some junto e
+            // nenhum evento e publicado. O OutboxPublisher envia depois e,
+            // se o Kafka cair, reenvia na proxima rodada.
+            outboxEventRepository.save(new OutboxEvent(
+                    TransferCompletedEvent.TOPIC, transfer.getId(), serialize(TransferCompletedEvent.from(transfer))));
             return TransferResponse.from(transfer);
         });
+    }
+
+    private String serialize(TransferCompletedEvent event) {
+        try {
+            return jsonMapper.writeValueAsString(event);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to serialize transfer-completed event", ex);
+        }
     }
 }

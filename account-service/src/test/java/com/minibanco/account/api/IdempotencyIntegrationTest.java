@@ -1,8 +1,8 @@
 package com.minibanco.account.api;
 
-import com.minibanco.account.event.TransferCompletedEvent;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.repository.IdempotencyRecordRepository;
+import com.minibanco.account.repository.OutboxEventRepository;
 import com.minibanco.account.repository.TransferRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -10,9 +10,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.TestConstructor;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -26,7 +24,6 @@ import tools.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,12 +33,6 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -55,7 +46,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  */
 @SpringBootTest(properties = {
         "spring.datasource.password=testcontainers",
-        "spring.kafka.admin.auto-create=false"
+        "spring.kafka.admin.auto-create=false",
+        // Aqui o publicador do outbox nao roda: o foco e a chave de idempotencia.
+        "outbox.publisher.enabled=false"
 })
 @AutoConfigureMockMvc
 @Testcontainers
@@ -70,30 +63,31 @@ class IdempotencyIntegrationTest {
     static final MSSQLServerContainer SQL_SERVER =
             new MSSQLServerContainer(DockerImageName.parse("mcr.microsoft.com/mssql/server:2022-latest"));
 
-    @MockitoBean
-    private KafkaTemplate<String, TransferCompletedEvent> kafkaTemplate;
-
     private final MockMvc mockMvc;
     private final AccountRepository accountRepository;
     private final TransferRepository transferRepository;
     private final IdempotencyRecordRepository idempotencyRecordRepository;
+    private final OutboxEventRepository outboxEventRepository;
     private final JsonMapper jsonMapper;
 
     IdempotencyIntegrationTest(MockMvc mockMvc,
                               AccountRepository accountRepository,
                               TransferRepository transferRepository,
                               IdempotencyRecordRepository idempotencyRecordRepository,
+                              OutboxEventRepository outboxEventRepository,
                               JsonMapper jsonMapper) {
         this.mockMvc = mockMvc;
         this.accountRepository = accountRepository;
         this.transferRepository = transferRepository;
         this.idempotencyRecordRepository = idempotencyRecordRepository;
+        this.outboxEventRepository = outboxEventRepository;
         this.jsonMapper = jsonMapper;
     }
 
     @BeforeEach
     void cleanDatabase() {
         idempotencyRecordRepository.deleteAll();
+        outboxEventRepository.deleteAll();
         transferRepository.deleteAll();
         accountRepository.deleteAll();
     }
@@ -206,8 +200,7 @@ class IdempotencyIntegrationTest {
     }
 
     @Test
-    void shouldReplayTransferAndPublishEventOnlyOnce() throws Exception {
-        stubKafkaSend();
+    void shouldReplayTransferAndRecordEventOnlyOnce() throws Exception {
         long fromId = createAccount(OWNER, "Alice");
         long toId = createAccount(OTHER, "Bob");
         assertEquals(200, performDeposit(OWNER, fromId, "seed-deposit", "100.00")
@@ -230,13 +223,12 @@ class IdempotencyIntegrationTest {
         assertEquals(0, new BigDecimal("30.00").compareTo(reloadBalance(toId)));
         assertEquals(1, transferRepository.count());
         assertEquals(2, idempotencyRecordRepository.count());
-        verify(kafkaTemplate, times(1))
-                .send(eq(TransferCompletedEvent.TOPIC), anyString(), any(TransferCompletedEvent.class));
+        assertEquals(1, outboxEventRepository.count(),
+                "a transferencia repetida deve gravar um unico evento no outbox");
     }
 
     @Test
     void shouldExecuteSimultaneousTransfersWithSameKeyOnlyOnce() throws Exception {
-        stubKafkaSend();
         long fromId = createAccount(OWNER, "Alice");
         long toId = createAccount(OTHER, "Bob");
         assertEquals(200, performDeposit(OWNER, fromId, "seed-deposit-concurrent", "100.00")
@@ -276,8 +268,8 @@ class IdempotencyIntegrationTest {
         assertEquals(0, new BigDecimal("30.00").compareTo(reloadBalance(toId)));
         assertEquals(1, transferRepository.count());
         assertEquals(2, idempotencyRecordRepository.count());
-        verify(kafkaTemplate, times(1))
-                .send(eq(TransferCompletedEvent.TOPIC), anyString(), any(TransferCompletedEvent.class));
+        assertEquals(1, outboxEventRepository.count(),
+                "as duas requisicoes simultaneas devem gravar um unico evento no outbox");
     }
 
     private long createAccount(String subject, String holderName) throws Exception {
@@ -333,11 +325,6 @@ class IdempotencyIntegrationTest {
         JsonNode problem = jsonMapper.readTree(result.getResponse().getContentAsByteArray());
         assertEquals(title, problem.get("title").asString());
         assertEquals(detail, problem.get("detail").asString());
-    }
-
-    private void stubKafkaSend() {
-        when(kafkaTemplate.send(anyString(), anyString(), any(TransferCompletedEvent.class)))
-                .thenReturn(CompletableFuture.completedFuture(null));
     }
 
     private static RequestPostProcessor tokenFor(String subject) {

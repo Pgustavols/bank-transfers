@@ -6,6 +6,7 @@ import com.minibanco.account.event.TransferCompletedEvent;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.repository.IdempotencyRecordRepository;
+import com.minibanco.account.repository.OutboxEventRepository;
 import com.minibanco.account.repository.TransferRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,6 +59,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @SpringBootTest(properties = {
         "spring.datasource.password=testcontainers",
+        // Publicador do outbox rodando rapido para o teste nao esperar 1s por evento.
+        "outbox.publish-interval-ms=200",
         "spring.kafka.consumer.group-id=transfer-concurrency-test",
         "spring.kafka.consumer.auto-offset-reset=earliest",
         "spring.kafka.consumer.value-deserializer=org.springframework.kafka.support.serializer.JacksonJsonDeserializer",
@@ -88,6 +91,7 @@ class TransferConcurrencyIntegrationTest {
     private final AccountRepository accountRepository;
     private final TransferRepository transferRepository;
     private final IdempotencyRecordRepository idempotencyRecordRepository;
+    private final OutboxEventRepository outboxEventRepository;
     private final TransferService transferService;
     private final PlatformTransactionManager transactionManager;
     private final TransferEventTestListener eventListener;
@@ -96,12 +100,14 @@ class TransferConcurrencyIntegrationTest {
             AccountRepository accountRepository,
             TransferRepository transferRepository,
             IdempotencyRecordRepository idempotencyRecordRepository,
+            OutboxEventRepository outboxEventRepository,
             TransferService transferService,
             PlatformTransactionManager transactionManager,
             TransferEventTestListener eventListener) {
         this.accountRepository = accountRepository;
         this.transferRepository = transferRepository;
         this.idempotencyRecordRepository = idempotencyRecordRepository;
+        this.outboxEventRepository = outboxEventRepository;
         this.transferService = transferService;
         this.transactionManager = transactionManager;
         this.eventListener = eventListener;
@@ -111,6 +117,7 @@ class TransferConcurrencyIntegrationTest {
     void cleanDatabase() {
         // transfer tem FK para account: apaga os filhos primeiro.
         idempotencyRecordRepository.deleteAll();
+        outboxEventRepository.deleteAll();
         transferRepository.deleteAll();
         accountRepository.deleteAll();
         eventListener.clear();
@@ -180,6 +187,8 @@ class TransferConcurrencyIntegrationTest {
         assertEquals(0, new BigDecimal("70.00").compareTo(reloadedFrom.getBalance()));
         assertEquals(0, new BigDecimal("30.00").compareTo(reloadedTo.getBalance()));
         assertEquals(1, transferRepository.count());
+        assertEquals(1, outboxEventRepository.count(),
+                "only the committed transfer should leave an outbox event");
         assertEquals(fromVersionBefore + 1, reloadedFrom.getVersion());
         assertEquals(toVersionBefore + 1, reloadedTo.getVersion());
 
@@ -250,6 +259,8 @@ class TransferConcurrencyIntegrationTest {
                     "balance must never be negative");
             assertEquals(successes, transferRepository.count(),
                     "only committed transfers should be persisted");
+            assertEquals(successes, outboxEventRepository.count(),
+                    "every committed transfer should leave exactly one outbox event");
 
             // Cada transferencia commitada gera exatamente um evento transfer-completed.
             for (int i = 0; i < successes; i++) {
