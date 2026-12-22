@@ -1,0 +1,26 @@
+<header class="topbar">
+  <strong>Mini Banco</strong>
+
+  @if (auth.loggedIn()) {
+    <nav>
+      <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Contas</a>
+      <a routerLink="/transfer" routerLinkActive="active">Transferencia</a>
+      <a routerLink="/notifications" routerLinkActive="active">Notificacoes</a>
+    </nav>
+    <span class="user">{{ auth.userName() }}</span>
+    <button type="button" (click)="auth.logout()">Sair</button>
+  } @else {
+    <button type="button" (click)="auth.login()">Entrar com Keycloak</button>
+  }
+</header>
+
+<main>
+  @if (auth.loggedIn()) {
+    <router-outlet />
+  } @else {
+    <section class="card">
+      <h1>Transferencias bancarias</h1>
+      <p>Entre com sua conta do Keycloak para ver e movimentar suas contas.</p>
+    </section>
+  }
+</main>
