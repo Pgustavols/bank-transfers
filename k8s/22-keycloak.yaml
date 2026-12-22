@@ -1,0 +1,95 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: minibanco
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: keycloak
+  template:
+    metadata:
+      labels:
+        app: keycloak
+    spec:
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.4.0
+          imagePullPolicy: IfNotPresent
+          # start-dev e --import-realm sao para desenvolvimento local: HTTP,
+          # sem certificado, e o realm vem do ConfigMap montado em /import.
+          args: ["start-dev", "--import-realm"]
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 9000
+          env:
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              value: "admin"
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: minibanco-secrets
+                  key: KEYCLOAK_ADMIN_PASSWORD
+            # O token precisa dizer que o issuer e localhost:8082 (endereco
+            # que o browser e o port-forward usam), nao keycloak:8080.
+            - name: KC_HOSTNAME
+              value: "http://localhost:8082"
+            # Habilita /health/live e /health/ready na porta de management 9000.
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            - name: JAVA_OPTS_APPEND
+              value: "-XX:MaxRAMPercentage=70"
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "250m"
+            limits:
+              memory: "1Gi"
+              cpu: "1"
+          # O start-dev faz o build do Quarkus na primeira subida e, numa
+          # maquina local modesta, leva minutos; sem startupProbe a liveness
+          # mataria o Keycloak antes de ele terminar de subir.
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: management
+            periodSeconds: 10
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: management
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: management
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          volumeMounts:
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+      volumes:
+        # Criado a partir de keycloak/minibanco-realm.json (ver k8s/README.md).
+        - name: realm
+          configMap:
+            name: keycloak-realm
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  namespace: minibanco
+spec:
+  selector:
+    app: keycloak
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

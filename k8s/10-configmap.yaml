@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: minibanco-config
+  namespace: minibanco
+data:
+  # Enderecos internos do cluster (nomes dos Services).
+  DB_USERNAME: "sa"
+  ACCOUNT_DB_URL: "jdbc:sqlserver://sqlserver:1433;databaseName=minibanco;encrypt=true;trustServerCertificate=true"
+  NOTIFICATION_DB_URL: "jdbc:sqlserver://sqlserver:1433;databaseName=minibanco_notifications;encrypt=true;trustServerCertificate=true"
+  KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
+  # O issuer publico e o endereco que o browser/Swagger usa; as chaves publicas
+  # sao buscadas pelo Service interno do Keycloak (ver ADR 0005).
+  KEYCLOAK_ISSUER_URI: "http://localhost:8082/realms/minibanco"
+  KEYCLOAK_JWK_SET_URI: "http://keycloak:8080/realms/minibanco/protocol/openid-connect/certs"

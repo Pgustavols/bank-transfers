@@ -14,3 +14,4 @@ guardar o **porquê** — o código já mostra o **como**.
 | [0006](0006-idempotency-keys.md) | `Idempotency-Key` nas operações que movimentam dinheiro | Aceito |
 | [0007](0007-swagger-password-flow.md) | Login do Swagger UI com password flow (só em dev) | Aceito |
 | [0008](0008-docker-multistage-and-compose.md) | Imagens multi-stage e aplicação completa no Compose | Aceito |
+| [0009](0009-kubernetes-kind.md) | Aplicação completa no Kubernetes local (kind) com sondas do Actuator | Aceito |

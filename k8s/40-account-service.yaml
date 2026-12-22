@@ -1,0 +1,134 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: account-service
+  namespace: minibanco
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: account-service
+  template:
+    metadata:
+      labels:
+        app: account-service
+    spec:
+      # A imagem roda como UID/GID 10001 sem root (ver Dockerfile). O
+      # securityContext do pod reforca isso e bloqueia privilegios extras.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # O Flyway falha se o banco ainda nao existir. Este initContainer
+        # segura o pod ate o Job sqlserver-init criar a database minibanco,
+        # evitando CrashLoopBackOff enquanto o SQL Server sobe.
+        - name: wait-for-db
+          image: mcr.microsoft.com/mssql/server:2022-latest
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              until /opt/mssql-tools18/bin/sqlcmd -C -S sqlserver -U sa -P "$MSSQL_SA_PASSWORD" \
+                -Q "IF DB_ID(N'minibanco') IS NOT NULL SELECT 1" 2>/dev/null | grep -q 1; do
+                echo "aguardando o banco minibanco..."
+                sleep 3
+              done
+          env:
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: minibanco-secrets
+                  key: MSSQL_SA_PASSWORD
+      containers:
+        - name: account-service
+          image: minibanco/account-service:local
+          # Imagem carregada no kind com `kind load docker-image`; nao ha
+          # registry e o no ja tem a imagem local.
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: SERVER_ADDRESS
+              value: "0.0.0.0"
+            - name: DB_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: minibanco-config
+                  key: ACCOUNT_DB_URL
+            - name: DB_USERNAME
+              valueFrom:
+                configMapKeyRef:
+                  name: minibanco-config
+                  key: DB_USERNAME
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: minibanco-secrets
+                  key: MSSQL_SA_PASSWORD
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              valueFrom:
+                configMapKeyRef:
+                  name: minibanco-config
+                  key: KAFKA_BOOTSTRAP_SERVERS
+            - name: KEYCLOAK_ISSUER_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: minibanco-config
+                  key: KEYCLOAK_ISSUER_URI
+            - name: KEYCLOAK_JWK_SET_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: minibanco-config
+                  key: KEYCLOAK_JWK_SET_URI
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "1"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          # Sondas do Actuator (management.endpoint.health.probes.enabled):
+          # - liveness: so diz se a JVM/app esta viva; reinicia o container.
+          # - readiness: inclui o banco; tira o pod do Service se o banco cair.
+          # - startup: da tempo ao Flyway/JVM antes de a liveness comecar.
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: account-service
+  namespace: minibanco
+spec:
+  selector:
+    app: account-service
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

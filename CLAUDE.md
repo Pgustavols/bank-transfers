@@ -70,6 +70,18 @@ docker compose up -d sqlserver sqlserver-init kafka keycloak
 curl http://localhost:8080/actuator/health   # account-service
 curl http://localhost:8081/actuator/health   # notification-service
 curl http://localhost:8081/notifications
+
+# Kubernetes local com kind (Etapa 13): passos completos em k8s/README.md
+kind create cluster --config k8s/kind/cluster.yaml
+docker compose build account-service notification-service
+kind load docker-image minibanco/account-service:local minibanco/notification-service:local --name minibanco
+# criar o namespace/Secret a partir do .env e o ConfigMap do realm, depois:
+kubectl apply -f k8s/
+kubectl -n minibanco wait --for=condition=complete job/sqlserver-init --timeout=300s
+kubectl -n minibanco get pods
+# acesso: kubectl -n minibanco port-forward svc/account-service 8080:8080 (idem 8081 e 8082)
+# sondas: /actuator/health/liveness e /actuator/health/readiness
+kind delete cluster --name minibanco
 ```
 
 ## Convenções de código
@@ -133,7 +145,7 @@ Ordem deliberada:
 - [x] 10. `Idempotency-Key` nos POSTs que movimentam dinheiro, com teste de requisição repetida e simultânea
 - [x] 11. Outbox + consumer idempotente, depois retry com backoff e DLQ
 - [x] 12. Dockerfiles (multi-stage, usuário não-root, healthcheck) e aplicação completa no Docker Compose
-- [ ] 13. Deploy no Kubernetes local (liveness/readiness com o Actuator)
+- [x] 13. Deploy no Kubernetes local (liveness/readiness com o Actuator)
 - [ ] 14. README (diagrama de arquitetura, tabela de erros, como rodar) + ADRs curtos + seção "o que eu faria diferente"
 - [ ] 15. Frontend Angular mínimo: login pelo Keycloak, contas, depósito e transferência (mostrando os erros `ProblemDetail` da API) e lista de notificações. Exige CORS no Spring e `GET /notifications` no notification-service. Depois, atualizar o README com um GIF
 
