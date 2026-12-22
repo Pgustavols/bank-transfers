@@ -110,6 +110,7 @@ npm run build
 - **Rede local:** portas de infraestrutura no Compose presas a `127.0.0.1` (ex.: `"127.0.0.1:1433:1433"`), para não expor o banco à rede.
 - **CORS:** liberar apenas a origem do frontend (`http://localhost:4200` em desenvolvimento), nunca `*`.
 - **Autorização (Etapa 9):** a conta tem `owner_subject` (claim `sub` do token JWT). Operar a conta de outra pessoa retorna 403.
+- **Conta única (Etapa 17):** cada usuário tem uma conta, criada no primeiro acesso por `POST /accounts/me` com o titular vindo do token (`name`). Não existe endpoint para criar outra conta. Saque em `POST /accounts/{id}/withdrawals` (com `Idempotency-Key`); o diretório de destinos (`GET /accounts/directory`) expõe apenas `id` e `holderName` de outros usuários.
 
 ## Testes
 
@@ -156,6 +157,7 @@ Ordem deliberada:
 - [x] 13. Deploy no Kubernetes local (liveness/readiness com o Actuator)
 - [ ] 14. README (diagrama de arquitetura, tabela de erros, como rodar) + ADRs curtos + seção "o que eu faria diferente"
 - [x] 15. Frontend Angular mínimo: login pelo Keycloak, contas, depósito e transferência (mostrando os erros `ProblemDetail` da API) e lista de notificações. Exige CORS no Spring e `GET /notifications` no notification-service. Depois, atualizar o README com um GIF
+- [x] 17. Cadastro self-service no Keycloak, conta única automática, saque e diretório de destinos (pós-Etapa 15)
 
 **Opcional (se sobrar tempo)**
 

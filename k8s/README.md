@@ -104,25 +104,32 @@ reinicia o pod por causa do banco.
 
 ## 8. Fluxo real
 
-O realm versionado não tem usuários. Crie um usuário no console do Keycloak
-(realm `minibanco`) ou pela Admin API e pegue um token com o client público
-`minibanco-cli` (fluxo password, só para desenvolvimento). Depois:
+O realm versionado não tem usuários. Crie **dois** usuários no console do
+Keycloak (realm `minibanco`) ou pela Admin API e pegue um token para cada um
+com o client público `minibanco-cli` (fluxo password, só para desenvolvimento).
+Cada usuário tem uma conta única, criada automaticamente no primeiro acesso.
+Depois:
 
 ```bash
-TOKEN=...
-curl -X POST http://localhost:8080/accounts \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"holderName":"K8s Origem"}'
-# repita para criar a conta destino e anote os ids
+TOKEN_A=...   # usuário A
+TOKEN_B=...   # usuário B
 
+# cada chamada devolve a conta do usuário (id + titular); anote os ids
+curl -X POST http://localhost:8080/accounts/me -H "Authorization: Bearer $TOKEN_A"
+curl -X POST http://localhost:8080/accounts/me -H "Authorization: Bearer $TOKEN_B"
+
+# depósito e transferência com o token do usuário A (dono da conta de origem)
 curl -X POST http://localhost:8080/accounts/1/deposits \
-  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: k8s-dep-1" \
+  -H "Authorization: Bearer $TOKEN_A" -H "Idempotency-Key: k8s-dep-1" \
   -H "Content-Type: application/json" -d '{"amount":250.00}'
 
 curl -X POST http://localhost:8080/transfers \
-  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: k8s-trf-1" \
+  -H "Authorization: Bearer $TOKEN_A" -H "Idempotency-Key: k8s-trf-1" \
   -H "Content-Type: application/json" \
   -d '{"fromAccountId":1,"toAccountId":2,"amount":100.00}'
+
+# diretório de destinos visto pelo usuário A (só id + titular)
+curl http://localhost:8080/accounts/directory -H "Authorization: Bearer $TOKEN_A"
 
 curl http://localhost:8081/notifications
 ```

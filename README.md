@@ -23,10 +23,15 @@ npm start          # http://localhost:4200
 
 O login usa Authorization Code + PKCE pelo client público `minibanco-web`
 (ver `docs/adr/0010-frontend-angular-pkce.md`). O realm versionado não tem
-usuários: crie o seu no console do Keycloak em http://localhost:8082
-(`webOrigins`/`redirectUris` já apontam para `http://localhost:4200`). Se o
-container do Keycloak já existia antes da Etapa 15, recrie-o para importar o
-client novo: `docker compose up -d --force-recreate keycloak`.
+usuários, mas o **registro está habilitado**: na tela do Keycloak, use o link
+**Register** para criar o seu. Se o container do Keycloak já existia antes
+desta mudança, recrie-o para importar o realm novo:
+`docker compose up -d --force-recreate keycloak`.
+
+No primeiro acesso, o backend cria automaticamente a **conta única** do
+usuário com o nome do token (ver `docs/adr/0011-self-service-single-account.md`).
+A tela de conta tem depósito e saque; a transferência usa a conta logada como
+origem e o diretório de contas de outros usuários como destino.
 
 ## Limitações conhecidas e o que eu faria diferente
 
