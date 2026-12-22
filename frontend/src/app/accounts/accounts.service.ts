@@ -2,25 +2,36 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URLS } from '../core/config';
-import { Account } from './account.model';
+import { Account, AccountDirectoryEntry } from './account.model';
 
 @Injectable({ providedIn: 'root' })
 export class AccountsService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${API_URLS.accounts}/accounts`;
 
-  list(): Observable<Account[]> {
-    return this.http.get<Account[]>(this.baseUrl);
+  /**
+   * Abre (ou devolve) a conta unica do usuario logado. O backend cria a conta
+   * com o nome do Keycloak na primeira chamada e devolve a mesma nas seguintes.
+   */
+  ensureAccount(): Observable<Account> {
+    return this.http.post<Account>(`${this.baseUrl}/me`, null);
   }
 
-  create(holderName: string): Observable<Account> {
-    return this.http.post<Account>(this.baseUrl, { holderName });
+  /** Contas de outros usuarios, so com id e titular (sem saldo). */
+  directory(): Observable<AccountDirectoryEntry[]> {
+    return this.http.get<AccountDirectoryEntry[]>(`${this.baseUrl}/directory`);
   }
 
   deposit(id: number, amount: number): Observable<Account> {
     // Idempotency-Key unica por operacao: se a requisicao for repetida, a API
     // devolve o resultado original em vez de depositar duas vezes.
     return this.http.post<Account>(`${this.baseUrl}/${id}/deposits`, { amount }, {
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
+    });
+  }
+
+  withdraw(id: number, amount: number): Observable<Account> {
+    return this.http.post<Account>(`${this.baseUrl}/${id}/withdrawals`, { amount }, {
       headers: { 'Idempotency-Key': crypto.randomUUID() },
     });
   }

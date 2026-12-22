@@ -8,7 +8,7 @@
     <nav class="nav">
       <a mat-button routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
         <mat-icon>account_balance_wallet</mat-icon>
-        Contas
+        Minha conta
       </a>
       <a mat-button routerLink="/transfer" routerLinkActive="active">
         <mat-icon>swap_horiz</mat-icon>
@@ -42,7 +42,10 @@
         <mat-card-content>
           <div class="login-icon"><mat-icon>account_balance</mat-icon></div>
           <h1>Nexo</h1>
-          <p>Transferências bancárias de demonstração. Entre com sua conta do Keycloak para começar.</p>
+          <p>
+            Transferências bancárias de demonstração. Entre com sua conta ou crie uma
+            nova na tela do Keycloak — sua conta bancária é aberta no primeiro acesso.
+          </p>
           <button mat-flat-button type="button" (click)="auth.login()">
             <mat-icon>login</mat-icon>
             Entrar com Keycloak

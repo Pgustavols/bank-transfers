@@ -23,8 +23,10 @@ import { AccountsService } from './accounts.service';
   ],
   template: `
     <div class="page">
-      <h2 class="page-title">Suas contas</h2>
-      <p class="page-subtitle">Crie uma conta ou faça um depósito.</p>
+      <h2 class="page-title">Minha conta</h2>
+      <p class="page-subtitle">
+        Sua conta é criada automaticamente no primeiro acesso. Aqui você deposita e saca.
+      </p>
 
       @if (error()) {
         <div class="banner error"><mat-icon>error</mat-icon><span>{{ error() }}</span></div>
@@ -33,56 +35,48 @@ import { AccountsService } from './accounts.service';
         <div class="banner notice"><mat-icon>check_circle</mat-icon><span>{{ notice() }}</span></div>
       }
 
-      <mat-card appearance="outlined" class="form-card">
-        <mat-card-content>
-          <form (ngSubmit)="create(createForm)" #createForm="ngForm" class="inline-form">
-            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
-              <mat-label>Nome do titular</mat-label>
-              <mat-icon matPrefix>person_add</mat-icon>
-              <input matInput name="holderName" [(ngModel)]="holderName" maxlength="100" required>
-            </mat-form-field>
-            <button mat-flat-button type="submit">
-              <mat-icon>add</mat-icon>
-              Criar conta
-            </button>
-          </form>
-        </mat-card-content>
-      </mat-card>
+      @if (account(); as acc) {
+        <mat-card appearance="raised" class="account-card">
+          <mat-card-header>
+            <mat-icon mat-card-avatar class="account-avatar">account_balance</mat-icon>
+            <mat-card-title>{{ acc.holderName }}</mat-card-title>
+            <mat-card-subtitle>Conta #{{ acc.id }}</mat-card-subtitle>
+          </mat-card-header>
+          <mat-card-content>
+            <div class="balance-label">Saldo disponível</div>
+            <div class="balance">{{ acc.balance | currency:'BRL' }}</div>
 
-      @if (accounts().length === 0) {
-        <div class="empty">
-          <mat-icon>account_balance_wallet</mat-icon>
-          <p>Nenhuma conta ainda. Crie a primeira acima.</p>
-        </div>
-      } @else {
-        <div class="account-grid">
-          @for (account of accounts(); track account.id) {
-            <mat-card appearance="raised" class="account-card">
-              <mat-card-header>
-                <mat-icon mat-card-avatar class="account-avatar">account_balance</mat-icon>
-                <mat-card-title>{{ account.holderName }}</mat-card-title>
-                <mat-card-subtitle>Conta #{{ account.id }}</mat-card-subtitle>
-              </mat-card-header>
-              <mat-card-content>
-                <div class="balance-label">Saldo disponível</div>
-                <div class="balance">{{ account.balance | currency:'BRL' }}</div>
-                <form (ngSubmit)="deposit(account.id, depositForm)" #depositForm="ngForm" class="deposit-form">
-                  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="deposit-field">
-                    <mat-label>Valor do depósito</mat-label>
-                    <span matPrefix>R$&nbsp;</span>
-                    <input matInput type="number" min="0.01" step="0.01"
-                           [name]="'deposit-' + account.id"
-                           [(ngModel)]="depositValues[account.id]">
-                  </mat-form-field>
-                  <button mat-stroked-button type="submit">
-                    <mat-icon>add</mat-icon>
-                    Depositar
-                  </button>
-                </form>
-              </mat-card-content>
-            </mat-card>
-          }
-        </div>
+            <div class="money-actions">
+              <form (ngSubmit)="deposit(acc.id, depositForm)" #depositForm="ngForm" class="money-form">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic" class="money-field">
+                  <mat-label>Valor do depósito</mat-label>
+                  <span matPrefix>R$&nbsp;</span>
+                  <input matInput type="number" name="depositAmount" min="0.01" step="0.01"
+                         [(ngModel)]="depositValue">
+                </mat-form-field>
+                <button mat-flat-button type="submit">
+                  <mat-icon>add</mat-icon>
+                  Depositar
+                </button>
+              </form>
+
+              <form (ngSubmit)="withdraw(acc.id, withdrawForm)" #withdrawForm="ngForm" class="money-form">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic" class="money-field">
+                  <mat-label>Valor do saque</mat-label>
+                  <span matPrefix>R$&nbsp;</span>
+                  <input matInput type="number" name="withdrawAmount" min="0.01" step="0.01"
+                         [(ngModel)]="withdrawValue">
+                </mat-form-field>
+                <button mat-stroked-button type="submit">
+                  <mat-icon>remove</mat-icon>
+                  Sacar
+                </button>
+              </form>
+            </div>
+          </mat-card-content>
+        </mat-card>
+      } @else if (!error()) {
+        <p class="muted">Carregando sua conta...</p>
       }
     </div>
   `,
@@ -90,57 +84,59 @@ import { AccountsService } from './accounts.service';
 export class AccountsPage implements OnInit {
   private readonly accountsService = inject(AccountsService);
 
-  readonly accounts = signal<Account[]>([]);
+  readonly account = signal<Account | null>(null);
   readonly error = signal('');
   readonly notice = signal('');
-  holderName = '';
-  depositValues: Record<number, number> = {};
+  depositValue: number | null = null;
+  withdrawValue: number | null = null;
 
   ngOnInit(): void {
-    this.load();
-  }
-
-  create(form: NgForm): void {
-    this.clearMessages();
-    const holderName = this.holderName.trim();
-    if (!holderName) {
-      this.error.set('Informe o nome do titular.');
-      return;
-    }
-    this.accountsService.create(holderName).subscribe({
-      next: () => {
-        // resetForm limpa o campo e o estado "touched", evitando a borda
-        // vermelha de campo obrigatório vazio depois de criar a conta.
-        form.resetForm();
-        this.notice.set('Conta criada.');
-        this.load();
-      },
+    this.accountsService.ensureAccount().subscribe({
+      next: (account) => this.account.set(account),
       error: (e) => this.error.set(describeError(e)),
     });
   }
 
   deposit(accountId: number, form: NgForm): void {
-    this.clearMessages();
-    const amount = Number(this.depositValues[accountId]);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      this.error.set('Informe um valor de depósito maior que zero.');
+    const amount = Number(this.depositValue);
+    if (!this.validateAmount(amount)) {
       return;
     }
+    this.clearMessages();
     this.accountsService.deposit(accountId, amount).subscribe({
       next: (account) => {
         form.resetForm();
-        this.notice.set(`Depósito de ${amount} aplicado na conta ${account.id}.`);
-        this.load();
+        this.account.set(account);
+        this.notice.set('Depósito realizado.');
       },
       error: (e) => this.error.set(describeError(e)),
     });
   }
 
-  private load(): void {
-    this.accountsService.list().subscribe({
-      next: (accounts) => this.accounts.set(accounts),
+  withdraw(accountId: number, form: NgForm): void {
+    const amount = Number(this.withdrawValue);
+    if (!this.validateAmount(amount)) {
+      return;
+    }
+    this.clearMessages();
+    this.accountsService.withdraw(accountId, amount).subscribe({
+      next: (account) => {
+        form.resetForm();
+        this.account.set(account);
+        this.notice.set('Saque realizado.');
+      },
+      // Saldo insuficiente chega como 422 ProblemDetail e aparece no banner.
       error: (e) => this.error.set(describeError(e)),
     });
+  }
+
+  private validateAmount(amount: number): boolean {
+    if (!Number.isFinite(amount) || amount <= 0) {
+      this.clearMessages();
+      this.error.set('Informe um valor maior que zero.');
+      return false;
+    }
+    return true;
   }
 
   private clearMessages(): void {
