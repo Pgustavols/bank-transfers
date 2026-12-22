@@ -22,10 +22,12 @@ npm start          # http://localhost:4200
 ```
 
 O login usa Authorization Code + PKCE pelo client público `minibanco-web`
-(ver `docs/adr/0010-frontend-angular-pkce.md`). O realm versionado não tem
-usuários, mas o **registro está habilitado**: na tela do Keycloak, use o link
-**Register** para criar o seu. Se o container do Keycloak já existia antes
-desta mudança, recrie-o para importar o realm novo:
+(ver `docs/adr/0010-frontend-angular-pkce.md`) e o tema de login **Nexo**
+(`keycloak/themes/nexo`, ver `docs/adr/0012-nexo-theme-and-ui.md`). O realm
+versionado não tem usuários, mas o **registro está habilitado**: na tela do
+Keycloak, use o link **Cadastre-se** para criar o seu. Se o container do
+Keycloak já existia antes destas mudanças, recrie-o para montar o tema e
+importar o realm novo:
 `docker compose up -d --force-recreate keycloak`.
 
 No primeiro acesso, o backend cria automaticamente a **conta única** do

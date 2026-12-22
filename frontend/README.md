@@ -1,6 +1,7 @@
 # Nexo — frontend Angular
 
-SPA do `bank-transfers` com Angular Material: login e **cadastro** pelo
+SPA do `bank-transfers` com a interface **Nexo** (componentes standalone e
+Reactive Forms, sem Angular Material ou Tailwind): login e **cadastro** pelo
 Keycloak (Authorization Code + PKCE, client público `minibanco-web`), conta
 única criada automaticamente, depósito, saque, transferência e notificações.
 Os erros da API (`ProblemDetail`, RFC 7807) aparecem na tela.
@@ -16,9 +17,10 @@ npm start        # http://localhost:4200
 npm run build
 ```
 
-O realm já tem **registro habilitado**: na tela do Keycloak, use o link
-**Register** para criar um usuário. Se o container do Keycloak já existia antes
-desta mudança, recrie-o para importar o realm novo:
+O realm já tem **registro habilitado** e o tema de login **Nexo**
+(`keycloak/themes/nexo`). Na tela do Keycloak, use o link **Cadastre-se** para
+criar um usuário. Se o container do Keycloak já existia antes destas mudanças,
+recrie-o para montar o tema e importar o realm novo:
 `docker compose up -d --force-recreate keycloak`.
 
 No primeiro acesso, o app chama `POST /accounts/me`: o backend cria a conta
@@ -28,11 +30,17 @@ No primeiro acesso, o app chama `POST /accounts/me`: o backend cria a conta
 
 - `src/app/core/` — configuração de OIDC/API, `AuthService`, interceptor que
   anexa o Bearer, guard de rota e tradução de `ProblemDetail`.
-- `src/app/accounts/` — conta única, depósito e saque.
-- `src/app/transfers/` — origem fixa na conta logada e destino escolhido no
-  diretório de contas de outros usuários.
-- `src/app/notifications/` — lista de transferências concluídas.
-- `src/material-theme.scss` e `src/styles.css` — tema Material 3 e layout.
+- `src/app/dashboard/` — página logada que orquestra conta, transferência e
+  notificações e só chama a API quando o shell emite um evento.
+- `src/app/nexo/` — shell visual da Nexo (`NexoShellComponent`): saldo, ações
+  rápidas, formulários Reactive Forms e fluxo de transferência em duas etapas.
+- `src/app/accounts/`, `src/app/transfers/` e `src/app/notifications/` —
+  models e serviços HTTP de cada recurso.
+- `src/styles.css` — estilos globais mínimos.
 
-Detalhes das decisões em `docs/adr/0010-frontend-angular-pkce.md` e
-`docs/adr/0011-self-service-single-account.md`.
+O tema de login fica em `keycloak/themes/nexo/login` (herda de `keycloak` e
+adiciona `resources/css/nexo.css`); o realm aponta `loginTheme: nexo`.
+
+Detalhes das decisões em `docs/adr/0010-frontend-angular-pkce.md`,
+`docs/adr/0011-self-service-single-account.md` e
+`docs/adr/0012-nexo-theme-and-ui.md`.
