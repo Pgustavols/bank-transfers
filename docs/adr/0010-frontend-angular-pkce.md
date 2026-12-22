@@ -40,10 +40,14 @@ guardar segredo no código.
   notificações são componentes standalone carregados sob demanda; o guard
   exige `hasValidAccessToken()`. O bootstrap (`provideAppInitializer`) carrega
   o discovery e troca o `?code` antes da primeira navegação.
-- **Sem framework de UI:** CSS simples para o foco ficar no fluxo OAuth e na
-  integração com a API.
+- **Angular Material 21** com tema Material 3 (`azure-blue` gerado por
+  `ng add @angular/material`): toolbar, cards de conta com saldo em destaque,
+  formulários (`mat-form-field`, `mat-select`), botões com ícones e banners de
+  erro/sucesso. O CSS global ficou só com layout e utilitários.
 - **Renovação de token** com `setupAutomaticSilentRefresh()`: em code flow a
   biblioteca usa o `refresh_token` (sem iframe).
+- **Textos em pt-BR com acentuação** e valores formatados com `LOCALE_ID`
+  `pt-BR` (`R$ 150,00`).
 
 ## Alternativas consideradas
 
@@ -57,8 +61,10 @@ guardar segredo no código.
   servido de outra origem; o roadmap pede CORS no Spring.
 - **`*` no CORS:** inseguro e incompatível com credenciais; a origem do
   frontend é conhecida e fica configurável por variável de ambiente.
-- **Angular Material:** mais bonito, porém mais uma dependência e mais peso
-  para um frontend didático; CSS simples resolve.
+- **CSS artesanal sem framework de UI:** chegou a ser a primeira versão, mas
+  o visual ficou cru; Angular Material entrega componentes acessíveis e um
+  tema consistente sem CSS artesanal. O custo é mais uma dependência e um
+  bundle inicial maior (~448 kB contra ~329 kB), aceitável para o projeto.
 
 ## Consequências
 
@@ -66,6 +72,9 @@ guardar segredo no código.
   reais da API; CORS fica coberto por teste de integração no `account-service`
   (preflight da origem permitida e rejeição de outra origem).
 - Bom: `npm ci && npm run build` no CI valida o frontend junto com o Maven.
+- Ruim: o tema e os ícones do Material dependem das fontes do Google em
+  `index.html`; sem internet a tipografia cai para a fonte do sistema e os
+  ícones viram texto. Em produção as fontes seriam servidas localmente.
 - Ruim: o Angular ficou preso à linha 21 enquanto o Node da máquina não for
   atualizado para 22.22+; atualizar o Node é pré-requisito para o Angular 22.
 - Ruim: o realm versionado continua sem usuários e o Keycloak do Compose só

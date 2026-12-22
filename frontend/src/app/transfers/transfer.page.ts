@@ -1,6 +1,12 @@
 import { CurrencyPipe } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { FormsModule, NgForm } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
 import { Account } from '../accounts/account.model';
 import { AccountsService } from '../accounts/accounts.service';
 import { describeError } from '../core/problem-detail';
@@ -9,49 +15,75 @@ import { TransfersService } from './transfers.service';
 
 @Component({
   selector: 'app-transfer',
-  imports: [FormsModule, CurrencyPipe],
+  imports: [
+    FormsModule,
+    CurrencyPipe,
+    MatCardModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatSelectModule,
+    MatIconModule,
+    MatButtonModule,
+  ],
   template: `
-    <section class="card">
-      <h2>Transferencia</h2>
+    <div class="page">
+      <h2 class="page-title">Transferência</h2>
+      <p class="page-subtitle">Mova dinheiro entre suas contas.</p>
 
-      @if (error()) { <p class="error">{{ error() }}</p> }
+      @if (error()) {
+        <div class="banner error"><mat-icon>error</mat-icon><span>{{ error() }}</span></div>
+      }
       @if (result(); as transfer) {
-        <p class="notice">
-          Transferencia {{ transfer.id }} de {{ transfer.amount | currency:'BRL' }}
-          da conta {{ transfer.fromAccountId }} para a conta {{ transfer.toAccountId }} concluida.
-        </p>
+        <div class="banner notice">
+          <mat-icon>check_circle</mat-icon>
+          <span>
+            Transferência {{ transfer.id }} de {{ transfer.amount | currency:'BRL' }}
+            da conta {{ transfer.fromAccountId }} para a conta {{ transfer.toAccountId }} concluída.
+          </span>
+        </div>
       }
 
-      <form (ngSubmit)="submit()" class="column">
-        <label>Conta de origem
-          <select name="fromAccountId" [(ngModel)]="fromAccountId" required>
-            <option [ngValue]="null" disabled>Selecione</option>
-            @for (account of accounts(); track account.id) {
-              <option [ngValue]="account.id">
-                {{ account.id }} - {{ account.holderName }} ({{ account.balance | currency:'BRL' }})
-              </option>
-            }
-          </select>
-        </label>
+      <mat-card appearance="outlined" class="form-card">
+        <mat-card-content>
+          <form (ngSubmit)="submit(transferForm)" #transferForm="ngForm" class="transfer-form">
+            <mat-form-field appearance="outline">
+              <mat-label>Conta de origem</mat-label>
+              <mat-icon matPrefix>upload</mat-icon>
+              <mat-select name="fromAccountId" [(ngModel)]="fromAccountId" required>
+                @for (account of accounts(); track account.id) {
+                  <mat-option [value]="account.id">
+                    {{ account.id }} - {{ account.holderName }} ({{ account.balance | currency:'BRL' }})
+                  </mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
 
-        <label>Conta de destino
-          <select name="toAccountId" [(ngModel)]="toAccountId" required>
-            <option [ngValue]="null" disabled>Selecione</option>
-            @for (account of accounts(); track account.id) {
-              <option [ngValue]="account.id">
-                {{ account.id }} - {{ account.holderName }} ({{ account.balance | currency:'BRL' }})
-              </option>
-            }
-          </select>
-        </label>
+            <mat-form-field appearance="outline">
+              <mat-label>Conta de destino</mat-label>
+              <mat-icon matPrefix>download</mat-icon>
+              <mat-select name="toAccountId" [(ngModel)]="toAccountId" required>
+                @for (account of accounts(); track account.id) {
+                  <mat-option [value]="account.id">
+                    {{ account.id }} - {{ account.holderName }} ({{ account.balance | currency:'BRL' }})
+                  </mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
 
-        <label>Valor
-          <input type="number" name="amount" [(ngModel)]="amount" min="0.01" step="0.01" placeholder="0,00" required>
-        </label>
+            <mat-form-field appearance="outline">
+              <mat-label>Valor</mat-label>
+              <span matPrefix>R$&nbsp;</span>
+              <input matInput type="number" name="amount" [(ngModel)]="amount" min="0.01" step="0.01" required>
+            </mat-form-field>
 
-        <button type="submit">Transferir</button>
-      </form>
-    </section>
+            <button mat-flat-button type="submit">
+              <mat-icon>swap_horiz</mat-icon>
+              Transferir
+            </button>
+          </form>
+        </mat-card-content>
+      </mat-card>
+    </div>
   `,
 })
 export class TransferPage implements OnInit {
@@ -69,7 +101,7 @@ export class TransferPage implements OnInit {
     this.loadAccounts();
   }
 
-  submit(): void {
+  submit(form: NgForm): void {
     this.error.set('');
     this.result.set(null);
 
@@ -90,11 +122,13 @@ export class TransferPage implements OnInit {
     this.transfersService.transfer(this.fromAccountId, this.toAccountId, amount).subscribe({
       next: (transfer) => {
         this.result.set(transfer);
-        this.amount = null;
+        // Limpa o formulario depois do sucesso (inclusive o estado "touched"
+        // dos campos obrigatorios) e recarrega os saldos.
+        form.resetForm();
         this.loadAccounts();
       },
-      // Erros de negocio (saldo insuficiente = 409, conta de outra pessoa = 403,
-      // validacao = 400) chegam como ProblemDetail e sao mostrados aqui.
+      // Erros de negocio (saldo insuficiente, conta de outra pessoa, validacao)
+      // chegam como ProblemDetail e sao mostrados aqui.
       error: (e) => this.error.set(describeError(e)),
     });
   }

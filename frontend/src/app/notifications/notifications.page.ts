@@ -1,43 +1,54 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatIconModule } from '@angular/material/icon';
 import { describeError } from '../core/problem-detail';
 import { Notification } from './notification.model';
 import { NotificationsService } from './notifications.service';
 
 @Component({
   selector: 'app-notifications',
-  imports: [CurrencyPipe, DatePipe],
+  imports: [CurrencyPipe, DatePipe, MatCardModule, MatIconModule, MatButtonModule],
   template: `
-    <section class="card">
-      <div class="row spread">
-        <h2>Notificacoes</h2>
-        <button type="button" (click)="load()">Atualizar</button>
+    <div class="page">
+      <div class="page-head">
+        <div>
+          <h2 class="page-title">Notificações</h2>
+          <p class="page-subtitle">Transferências concluídas, recebidas via Kafka.</p>
+        </div>
+        <button mat-stroked-button type="button" (click)="load()">
+          <mat-icon>refresh</mat-icon>
+          Atualizar
+        </button>
       </div>
 
-      @if (error()) { <p class="error">{{ error() }}</p> }
+      @if (error()) {
+        <div class="banner error"><mat-icon>error</mat-icon><span>{{ error() }}</span></div>
+      }
 
       @if (notifications().length === 0) {
-        <p class="muted">Nenhuma transferencia concluida ainda.</p>
+        <div class="empty">
+          <mat-icon>notifications_none</mat-icon>
+          <p>Nenhuma transferência concluída ainda.</p>
+        </div>
       } @else {
-        <table>
-          <thead>
-            <tr><th>Id</th><th>Transferencia</th><th>De</th><th>Para</th><th>Valor</th><th>Quando</th></tr>
-          </thead>
-          <tbody>
+        <mat-card appearance="outlined" class="form-card">
+          <mat-card-content>
             @for (n of notifications(); track n.id) {
-              <tr>
-                <td>{{ n.id }}</td>
-                <td>{{ n.transferId }}</td>
-                <td>{{ n.fromAccountId }}</td>
-                <td>{{ n.toAccountId }}</td>
-                <td>{{ n.amount | currency:'BRL' }}</td>
-                <td>{{ n.occurredAt | date:'dd/MM/yyyy HH:mm:ss' }}</td>
-              </tr>
+              <div class="notification-item">
+                <div class="notif-icon"><mat-icon>swap_horiz</mat-icon></div>
+                <div class="notif-body">
+                  <strong>Transferência #{{ n.transferId }} - {{ n.amount | currency:'BRL' }}</strong>
+                  <span>Conta {{ n.fromAccountId }} para conta {{ n.toAccountId }}</span>
+                </div>
+                <span class="muted">{{ n.occurredAt | date:'dd/MM/yyyy HH:mm:ss' }}</span>
+              </div>
             }
-          </tbody>
-        </table>
+          </mat-card-content>
+        </mat-card>
       }
-    </section>
+    </div>
   `,
 })
 export class NotificationsPage implements OnInit {

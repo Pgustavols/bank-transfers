@@ -16,7 +16,7 @@ export interface ProblemDetail {
 export function describeError(error: unknown): string {
   const http = error as HttpErrorResponse;
   if (http?.status === 0) {
-    return 'Nao foi possivel falar com a API. Ela esta rodando?';
+    return 'Não foi possível falar com a API. Ela está rodando?';
   }
   const problem = http?.error as ProblemDetail | null;
   if (problem && typeof problem === 'object' && problem.detail) {

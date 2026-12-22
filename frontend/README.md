@@ -1,8 +1,9 @@
 # Mini Banco — frontend Angular
 
-SPA mínimo para o `bank-transfers`: login pelo Keycloak (Authorization Code +
-PKCE, client público `minibanco-web`), contas, depósito, transferência e
-notificações. Os erros da API (`ProblemDetail`, RFC 7807) aparecem na tela.
+SPA mínimo para o `bank-transfers` com Angular Material: login pelo Keycloak
+(Authorization Code + PKCE, client público `minibanco-web`), contas, depósito,
+transferência e notificações. Os erros da API (`ProblemDetail`, RFC 7807)
+aparecem na tela.
 
 ## Rodar
 
@@ -24,7 +25,8 @@ existia antes da Etapa 15, recrie-o para importar o client `minibanco-web`:
 
 - `src/app/core/` — configuração de OIDC/API, `AuthService`, interceptor que
   anexa o Bearer, guard de rota e tradução de `ProblemDetail`.
-- `src/app/accounts/`, `transfers/`, `notifications/` — páginas e serviços
-  HTTP, carregadas sob demanda pelas rotas.
+- `src/app/accounts/`, `transfers/`, `notifications/` — páginas (Material) e
+  serviços HTTP, carregadas sob demanda pelas rotas.
+- `src/material-theme.scss` e `src/styles.css` — tema Material 3 e layout.
 
 Detalhes das decisões em `docs/adr/0010-frontend-angular-pkce.md`.
