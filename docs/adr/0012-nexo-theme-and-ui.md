@@ -11,12 +11,16 @@ API só é chamada depois da confirmação do usuário.
 ## Decisão
 
 - **Tema de login `keycloak/themes/nexo/login`:** `theme.properties` herda de
-  `parent=keycloak` e adiciona `resources/css/nexo.css`, sem criar um formulário
-  paralelo. O Compose monta `./keycloak/themes/nexo` em
+  `parent=keycloak`, adiciona `resources/css/nexo.css` e mensagens próprias em
+  `pt-BR`/`en`. Os templates `login/template.ftl` e `login/login.ftl` são
+  sobrescritos apenas para o layout visual (painel esquerdo com marca, chamada
+  e selo; painel direito com o formulário e a dica de demonstração) e reutilizam
+  o markup e os atributos do formulário original do Keycloak — validação, botão
+  de exibir senha, link de cadastro e redirecionamento para o Angular continuam
+  sendo os do Keycloak. O Compose monta `./keycloak/themes/nexo` em
   `/opt/keycloak/themes/nexo:ro`; o realm `minibanco` define `displayName:
   Nexo`, `loginTheme: nexo`, internacionalização habilitada (`pt-BR` como padrão
-  e `en` como alternativa). Assim validação, botão de exibir senha, link de
-  cadastro e redirecionamento para o Angular continuam sendo os do Keycloak.
+  e `en` como alternativa).
 - **Shell Nexo sem biblioteca de UI:** `NexoShellComponent`
   (`frontend/src/app/nexo/nexo-shell.component.*`) é standalone, usa
   Reactive Forms e `CurrencyPipe` em `pt-BR`, e apresenta navegação lateral

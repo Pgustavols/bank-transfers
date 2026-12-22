@@ -38,8 +38,10 @@ No primeiro acesso, o app chama `POST /accounts/me`: o backend cria a conta
   models e serviços HTTP de cada recurso.
 - `src/styles.css` — estilos globais mínimos.
 
-O tema de login fica em `keycloak/themes/nexo/login` (herda de `keycloak` e
-adiciona `resources/css/nexo.css`); o realm aponta `loginTheme: nexo`.
+O tema de login fica em `keycloak/themes/nexo/login` (herda de `keycloak`,
+adiciona `resources/css/nexo.css` e mensagens `pt-BR`/`en`; os templates
+`template.ftl` e `login.ftl` trocam só o layout e preservam o formulário
+original do Keycloak). O realm aponta `loginTheme: nexo`.
 
 Detalhes das decisões em `docs/adr/0010-frontend-angular-pkce.md`,
 `docs/adr/0011-self-service-single-account.md` e
