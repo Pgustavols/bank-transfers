@@ -1,0 +1,154 @@
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">nexo<span>.</span></div>
+
+    <nav aria-label="Menu principal">
+      @for (item of views; track item.id) {
+        <button type="button"
+                [attr.aria-current]="view === item.id ? 'page' : null"
+                [disabled]="pending"
+                (click)="open(item.id)">
+          {{ item.label }}
+        </button>
+      }
+    </nav>
+  </aside>
+
+  <main class="content">
+    <header class="topbar">
+      <span>Área do cliente · {{ name }}</span>
+      <button type="button" class="secondary" (click)="logoutRequested.emit()">Sair</button>
+    </header>
+
+    @if (operationStatus) {
+      <p class="status" role="status">{{ operationStatus }}</p>
+    }
+    @if (apiError) {
+      <p class="error" role="alert">{{ apiError }}</p>
+    }
+
+    @switch (view) {
+      @case ('conta') {
+        <h1>Minha conta</h1>
+        <p>Acompanhe seu saldo e movimente sua conta.</p>
+
+        <div class="cards">
+          <section class="panel balance" aria-label="Saldo disponível">
+            <span>Saldo disponível</span>
+            <strong>
+              {{ showBalance
+                ? (balanceCents / 100 | currency:'BRL':'symbol':'1.2-2':'pt-BR')
+                : 'R$ ••••••' }}
+            </strong>
+            <span>{{ name }} · Conta #{{ accountNumber }}</span>
+            <button type="button" class="secondary" (click)="showBalance = !showBalance">
+              {{ showBalance ? 'Ocultar saldo' : 'Mostrar saldo' }}
+            </button>
+          </section>
+
+          <section class="panel">
+            <h2>Ações rápidas</h2>
+            <div class="actions">
+              <button type="button" class="secondary" [disabled]="pending"
+                      [attr.aria-expanded]="cashAction === 'deposit'"
+                      (click)="openCash('deposit')">Depositar</button>
+              <button type="button" class="secondary" [disabled]="pending"
+                      (click)="open('transferencia')">Transferir</button>
+              <button type="button" class="secondary" [disabled]="pending"
+                      [attr.aria-expanded]="cashAction === 'withdraw'"
+                      (click)="openCash('withdraw')">Sacar</button>
+            </div>
+
+            @if (cashAction) {
+              <form [formGroup]="cashForm" (ngSubmit)="submitCash()">
+                <label for="cash-amount">Valor em reais</label>
+                <input id="cash-amount" formControlName="amount" inputmode="decimal"
+                       placeholder="0,00" (input)="validationError = ''">
+                @if (validationError) {
+                  <p class="error" role="alert">{{ validationError }}</p>
+                }
+                <button class="primary" type="submit" [disabled]="pending">
+                  {{ pending ? 'Enviando…' : cashAction === 'deposit' ? 'Confirmar depósito' : 'Confirmar saque' }}
+                </button>
+              </form>
+            }
+          </section>
+        </div>
+      }
+
+      @case ('transferencia') {
+        <h1>{{ review ? 'Revise sua transferência' : 'Transferência' }}</h1>
+        <p>Conta de origem: {{ name }} · #{{ accountNumber }}</p>
+
+        <section class="panel transfer">
+          <ol class="steps" aria-label="Etapas da transferência">
+            <li [attr.aria-current]="review ? null : 'step'">1. Dados</li>
+            <li [attr.aria-current]="review ? 'step' : null">2. Revisão</li>
+          </ol>
+
+          @if (review; as details) {
+            <dl>
+              <dt>Destinatário</dt>
+              <dd>{{ details.recipient.name }} · Conta #{{ details.recipient.id }}</dd>
+              <dt>Valor da transferência</dt>
+              <dd>{{ details.cents / 100 | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</dd>
+              <dt>Saldo após a transferência</dt>
+              <dd>{{ (balanceCents - details.cents) / 100 | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</dd>
+            </dl>
+            <div class="actions">
+              <button type="button" class="primary" [disabled]="pending" (click)="confirmTransfer()">
+                {{ pending ? 'Confirmando…' : 'Confirmar transferência' }}
+              </button>
+              <button type="button" class="secondary" [disabled]="pending" (click)="review = null">
+                Voltar e editar
+              </button>
+            </div>
+          } @else {
+            <form [formGroup]="transferForm" (ngSubmit)="reviewTransfer()">
+              <fieldset (change)="validationError = ''">
+                <legend>Para quem você quer transferir?</legend>
+                @for (recipient of recipients; track recipient.id) {
+                  <label class="recipient">
+                    <span>
+                      <strong>{{ recipient.name }}</strong>
+                      <small>Conta #{{ recipient.id }}</small>
+                    </span>
+                    <input type="radio" formControlName="recipientId" [value]="recipient.id">
+                  </label>
+                } @empty {
+                  <p>Nenhuma conta de destino disponível.</p>
+                }
+              </fieldset>
+
+              <label for="transfer-amount">Valor em reais</label>
+              <input id="transfer-amount" formControlName="amount" inputmode="decimal"
+                     placeholder="0,00" (input)="validationError = ''">
+
+              @if (validationError) {
+                <p class="error" role="alert">{{ validationError }}</p>
+              }
+
+              <button type="submit" class="primary" [disabled]="!recipients.length">
+                Revisar transferência
+              </button>
+            </form>
+          }
+        </section>
+      }
+
+      @case ('notificacoes') {
+        <h1>Notificações</h1>
+        <p>Acompanhe os avisos das suas transferências.</p>
+        <section class="panel transfer" aria-label="Avisos de transferência">
+          <ul class="notices">
+            @for (notice of notices; track notice.id) {
+              <li><strong>{{ notice.title }}</strong><p>{{ notice.description }}</p></li>
+            } @empty {
+              <li>Nenhum aviso disponível no momento.</li>
+            }
+          </ul>
+        </section>
+      }
+    }
+  </main>
+</div>

@@ -1,0 +1,79 @@
+:host {
+  display: block;
+  min-height: 100dvh;
+  color: #142340;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+.login-hero {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    repeating-radial-gradient(
+      ellipse at 100% 100%,
+      transparent 0 20px,
+      rgb(165 197 255 / 16%) 21px 22px,
+      transparent 23px 30px
+    ),
+    linear-gradient(145deg, #102752, #193f83);
+}
+
+.login-card {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 440px);
+  padding: clamp(24px, 5vw, 40px);
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 16px 40px rgb(16 39 82 / 25%);
+}
+
+.brand {
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -.05em;
+}
+
+.brand span {
+  color: #1452cc;
+}
+
+h1 {
+  margin: 12px 0 0;
+  font-size: clamp(28px, 4vw, 38px);
+  line-height: 1.1;
+  letter-spacing: -.04em;
+}
+
+p {
+  margin: 0;
+  color: #475569;
+}
+
+button {
+  min-height: 48px;
+  margin-top: 8px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button.primary {
+  background: #1452cc;
+  color: #fff;
+}
+
+button.primary:hover {
+  background: #1044ac;
+}
+
+button:focus-visible {
+  outline: 2px solid #1452cc;
+  outline-offset: 3px;
+}
