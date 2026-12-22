@@ -1,10 +1,11 @@
 package com.minibanco.account.service;
 
+import com.minibanco.account.api.dto.AccountDirectoryEntry;
 import com.minibanco.account.api.dto.AccountResponse;
-import com.minibanco.account.api.dto.CreateAccountRequest;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountNotFoundException;
+import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.security.CurrentUser;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -50,16 +52,30 @@ class AccountServiceTest {
     }
 
     @Test
-    void shouldCreateAccountWithZeroBalanceForTheAuthenticatedSubject() {
+    void shouldOpenAccountWithZeroBalanceForTheAuthenticatedSubject() {
         when(currentUser.subject()).thenReturn(OWNER);
+        when(currentUser.displayName()).thenReturn("Paulo Gustavo");
+        when(accountRepository.findFirstByOwnerSubjectOrderByIdAsc(OWNER)).thenReturn(Optional.empty());
         when(accountRepository.save(any(Account.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        AccountResponse response = accountService.create(new CreateAccountRequest("Paulo Gustavo"));
+        AccountResponse response = accountService.openForCurrentUser();
 
         assertEquals("Paulo Gustavo", response.holderName());
         assertEquals(OWNER, response.ownerSubject());
         assertEquals(0, BigDecimal.ZERO.compareTo(response.balance()));
+    }
+
+    @Test
+    void shouldReturnExistingAccountInsteadOfOpeningAnother() {
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findFirstByOwnerSubjectOrderByIdAsc(OWNER))
+                .thenReturn(Optional.of(new Account("Paulo Gustavo", OWNER)));
+
+        AccountResponse response = accountService.openForCurrentUser();
+
+        assertEquals(OWNER, response.ownerSubject());
+        verify(accountRepository, never()).save(any(Account.class));
     }
 
     @Test
@@ -117,5 +133,44 @@ class AccountServiceTest {
         assertEquals(1, accounts.size());
         assertEquals(OWNER, accounts.getFirst().ownerSubject());
         verify(accountRepository).findByOwnerSubject(OWNER);
+    }
+
+    @Test
+    void shouldDecreaseBalanceOnWithdraw() {
+        runIdempotentOperation();
+        Account account = new Account("Paulo Gustavo", OWNER);
+        account.credit(new BigDecimal("100.00"));
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+
+        AccountResponse response = accountService.withdraw(1L, new BigDecimal("30.00"), "withdraw-1");
+
+        assertEquals(0, new BigDecimal("70.00").compareTo(account.getBalance()));
+        assertEquals(0, new BigDecimal("70.00").compareTo(response.balance()));
+    }
+
+    @Test
+    void shouldRejectWithdrawAboveBalance() {
+        runIdempotentOperation();
+        Account account = new Account("Paulo Gustavo", OWNER);
+        account.credit(new BigDecimal("20.00"));
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+
+        assertThrows(InsufficientFundsException.class,
+                () -> accountService.withdraw(1L, new BigDecimal("50.00"), "withdraw-2"));
+        assertEquals(0, new BigDecimal("20.00").compareTo(account.getBalance()));
+    }
+
+    @Test
+    void shouldListOtherAccountsInDirectoryWithoutOwnAccount() {
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findByOwnerSubjectNotOrderByHolderNameAsc(OWNER))
+                .thenReturn(List.of(new Account("Maria Silva", "user-2")));
+
+        List<AccountDirectoryEntry> directory = accountService.directory();
+
+        assertEquals(1, directory.size());
+        assertEquals("Maria Silva", directory.getFirst().holderName());
     }
 }

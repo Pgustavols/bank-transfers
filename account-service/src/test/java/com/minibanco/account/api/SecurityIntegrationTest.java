@@ -20,6 +20,12 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -104,7 +110,7 @@ class SecurityIntegrationTest {
     }
 
     @Test
-    void shouldCreateAccountForTokenSubjectAndAllowOwnerToDeposit() throws Exception {
+    void shouldOpenOneAccountForTokenSubjectAndAllowOwnerToDeposit() throws Exception {
         long accountId = createAccount(OWNER, "Paulo Gustavo");
 
         mockMvc.perform(post("/accounts/{id}/deposits", accountId)
@@ -117,6 +123,90 @@ class SecurityIntegrationTest {
         Account account = accountRepository.findById(accountId).orElseThrow();
         assertEquals(OWNER, account.getOwnerSubject());
         assertEquals(0, new BigDecimal("25.50").compareTo(account.getBalance()));
+    }
+
+    @Test
+    void shouldReturnTheSameAccountWhenOpeningItTwice() throws Exception {
+        long firstId = createAccount(OWNER, "Paulo Gustavo");
+
+        MvcResult second = mockMvc.perform(post("/accounts/me")
+                        .with(tokenFor(OWNER, "Outro Nome")))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode body = jsonMapper.readTree(second.getResponse().getContentAsByteArray());
+        assertEquals(firstId, body.get("id").asLong());
+        assertEquals("Paulo Gustavo", body.get("holderName").asString());
+        assertEquals(1, accountRepository.findByOwnerSubject(OWNER).size());
+    }
+
+    @Test
+    void shouldProvisionOnlyOneAccountWhenTwoFirstAccessesRace() throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Callable<Long> firstAccess = () -> {
+                start.await();
+                return createAccount(OWNER, "Paulo Gustavo");
+            };
+            Future<Long> first = executor.submit(firstAccess);
+            Future<Long> second = executor.submit(firstAccess);
+            start.countDown();
+
+            // As duas requisicoes devolvem a mesma conta e o banco tem uma so.
+            assertEquals(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS));
+            assertEquals(1, accountRepository.findByOwnerSubject(OWNER).size());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void shouldWithdrawAndRejectWithdrawAboveBalance() throws Exception {
+        long accountId = createAccount(OWNER, "Paulo Gustavo");
+        mockMvc.perform(post("/accounts/{id}/deposits", accountId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "deposit-before-withdraw")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 100.00}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/accounts/{id}/withdrawals", accountId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "withdraw-owner")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 40.00}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/accounts/{id}/withdrawals", accountId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "withdraw-too-much")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 100.00}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(content().string(containsString("Insufficient funds")));
+
+        Account account = accountRepository.findById(accountId).orElseThrow();
+        assertEquals(0, new BigDecimal("60.00").compareTo(account.getBalance()));
+    }
+
+    @Test
+    void shouldListOtherAccountsInDirectoryWithoutBalanceOrOwner() throws Exception {
+        long ownerId = createAccount(OWNER, "Paulo Gustavo");
+        long otherId = createAccount(OTHER, "Maria Silva");
+
+        MvcResult result = mockMvc.perform(get("/accounts/directory")
+                        .with(tokenFor(OWNER)))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode directory = jsonMapper.readTree(result.getResponse().getContentAsByteArray());
+        assertEquals(1, directory.size());
+        assertEquals(otherId, directory.get(0).get("id").asLong());
+        assertEquals("Maria Silva", directory.get(0).get("holderName").asString());
+        assertEquals(false, directory.get(0).has("balance"));
+        assertEquals(false, directory.get(0).has("ownerSubject"));
+        assertEquals(ownerId, accountRepository.findById(ownerId).orElseThrow().getId());
     }
 
     @Test
@@ -176,18 +266,21 @@ class SecurityIntegrationTest {
     }
 
     private long createAccount(String subject, String holderName) throws Exception {
-        MvcResult result = mockMvc.perform(post("/accounts")
-                        .with(tokenFor(subject))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"holderName\":\"" + holderName + "\"}"))
-                .andExpect(status().isCreated())
+        MvcResult result = mockMvc.perform(post("/accounts/me")
+                        .with(tokenFor(subject, holderName)))
+                .andExpect(status().isOk())
                 .andReturn();
         JsonNode body = jsonMapper.readTree(result.getResponse().getContentAsByteArray());
         assertEquals(subject, body.get("ownerSubject").asString());
+        assertEquals(holderName, body.get("holderName").asString());
         return body.get("id").asLong();
     }
 
     private static RequestPostProcessor tokenFor(String subject) {
         return jwt().jwt(token -> token.subject(subject));
+    }
+
+    private static RequestPostProcessor tokenFor(String subject, String name) {
+        return jwt().jwt(token -> token.subject(subject).claim("name", name));
     }
 }

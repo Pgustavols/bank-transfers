@@ -272,15 +272,46 @@ class IdempotencyIntegrationTest {
                 "as duas requisicoes simultaneas devem gravar um unico evento no outbox");
     }
 
+    @Test
+    void shouldReplayWithdrawAndNotDebitTwice() throws Exception {
+        long accountId = createAccount(OWNER, "Alice");
+        assertEquals(200, performDeposit(OWNER, accountId, "seed-withdraw", "100.00")
+                .getResponse().getStatus());
+
+        MvcResult first = performWithdraw(OWNER, accountId, "withdraw-key-1", "30.00");
+        assertEquals(200, first.getResponse().getStatus());
+
+        MvcResult repeated = performWithdraw(OWNER, accountId, "withdraw-key-1", "30.00");
+        assertEquals(200, repeated.getResponse().getStatus());
+        assertArrayEquals(first.getResponse().getContentAsByteArray(),
+                repeated.getResponse().getContentAsByteArray(),
+                "o saque repetido deve devolver exatamente o corpo original");
+
+        assertEquals(0, new BigDecimal("70.00").compareTo(reloadBalance(accountId)));
+        assertEquals(2, idempotencyRecordRepository.count());
+    }
+
     private long createAccount(String subject, String holderName) throws Exception {
-        MvcResult result = mockMvc.perform(post("/accounts")
-                        .with(tokenFor(subject))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"holderName\":\"" + holderName + "\"}"))
+        MvcResult result = mockMvc.perform(post("/accounts/me")
+                        .with(tokenFor(subject, holderName)))
                 .andReturn();
-        assertEquals(201, result.getResponse().getStatus());
+        assertEquals(200, result.getResponse().getStatus());
         return jsonMapper.readTree(result.getResponse().getContentAsByteArray())
                 .get("id").asLong();
+    }
+
+    private MvcResult performWithdraw(String subject,
+                                      long accountId,
+                                      String idempotencyKey,
+                                      String amount) throws Exception {
+        var request = post("/accounts/{id}/withdrawals", accountId)
+                .with(tokenFor(subject))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"amount\":" + amount + "}");
+        if (idempotencyKey != null) {
+            request.header("Idempotency-Key", idempotencyKey);
+        }
+        return mockMvc.perform(request).andReturn();
     }
 
     private MvcResult performDeposit(String subject,
@@ -329,5 +360,9 @@ class IdempotencyIntegrationTest {
 
     private static RequestPostProcessor tokenFor(String subject) {
         return jwt().jwt(token -> token.subject(subject));
+    }
+
+    private static RequestPostProcessor tokenFor(String subject, String name) {
+        return jwt().jwt(token -> token.subject(subject).claim("name", name));
     }
 }

@@ -9,4 +9,10 @@ package com.minibanco.account.security;
 public interface CurrentUser {
 
     String subject();
+
+    /**
+     * Nome de exibicao do usuario (claim {@code name} do token), usado como
+     * titular da conta criada automaticamente no primeiro acesso.
+     */
+    String displayName();
 }
