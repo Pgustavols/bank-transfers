@@ -1,5 +1,6 @@
 {
   "realm": "minibanco",
+  "displayName": "Nexo",
   "enabled": true,
   "sslRequired": "none",
   "registrationAllowed": false,

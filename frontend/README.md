@@ -1,4 +1,4 @@
-# Mini Banco — frontend Angular
+# Nexo — frontend Angular
 
 SPA mínimo para o `bank-transfers` com Angular Material: login pelo Keycloak
 (Authorization Code + PKCE, client público `minibanco-web`), contas, depósito,
