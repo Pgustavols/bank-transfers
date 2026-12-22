@@ -82,6 +82,14 @@ kubectl -n minibanco get pods
 # acesso: kubectl -n minibanco port-forward svc/account-service 8080:8080 (idem 8081 e 8082)
 # sondas: /actuator/health/liveness e /actuator/health/readiness
 kind delete cluster --name minibanco
+
+# Frontend Angular (Etapa 15): http://localhost:4200
+# Precisa do Keycloak (para o login) e dos dois servicos em 8080/8081.
+# O login usa o client publico minibanco-web (Authorization Code + PKCE).
+cd frontend
+npm install
+npm start
+npm run build
 ```
 
 ## Convenções de código
@@ -147,7 +155,7 @@ Ordem deliberada:
 - [x] 12. Dockerfiles (multi-stage, usuário não-root, healthcheck) e aplicação completa no Docker Compose
 - [x] 13. Deploy no Kubernetes local (liveness/readiness com o Actuator)
 - [ ] 14. README (diagrama de arquitetura, tabela de erros, como rodar) + ADRs curtos + seção "o que eu faria diferente"
-- [ ] 15. Frontend Angular mínimo: login pelo Keycloak, contas, depósito e transferência (mostrando os erros `ProblemDetail` da API) e lista de notificações. Exige CORS no Spring e `GET /notifications` no notification-service. Depois, atualizar o README com um GIF
+- [x] 15. Frontend Angular mínimo: login pelo Keycloak, contas, depósito e transferência (mostrando os erros `ProblemDetail` da API) e lista de notificações. Exige CORS no Spring e `GET /notifications` no notification-service. Depois, atualizar o README com um GIF
 
 **Opcional (se sobrar tempo)**
 

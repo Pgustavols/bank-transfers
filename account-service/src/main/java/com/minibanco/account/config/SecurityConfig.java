@@ -17,11 +17,16 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.util.StringUtils;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import tools.jackson.databind.json.JsonMapper;
 
 import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
+import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -47,6 +52,10 @@ public class SecurityConfig {
                 // CSRF protege cookie de sessao. Esta API nao tem sessao:
                 // o browser de outro site nao consegue colocar o header Authorization.
                 .csrf(AbstractHttpConfigurer::disable)
+                // CORS: o frontend Angular roda em outra origem (localhost:4200)
+                // e o browser so libera a resposta se a API responder os headers.
+                // O bean corsConfigurationSource define a origem permitida.
+                .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
@@ -61,6 +70,26 @@ public class SecurityConfig {
                                 writeProblem(response, HttpStatus.FORBIDDEN, "Forbidden",
                                         "Access is denied")));
         return http.build();
+    }
+
+    /**
+     * Lista de origens permitidas vem de {@code app.cors.allowed-origins}
+     * (padrao: apenas o dev server do Angular). Nunca usar {@code *}:
+     * com credenciais/token, curinga e proibido e abriria a API para
+     * qualquer site.
+     */
+    @Bean
+    CorsConfigurationSource corsConfigurationSource(
+            @Value("${app.cors.allowed-origins}") List<String> allowedOrigins) {
+        CorsConfiguration config = new CorsConfiguration();
+        config.setAllowedOrigins(allowedOrigins);
+        config.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
+        // Authorization leva o JWT; Idempotency-Key e exigida nos POSTs de dinheiro.
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
+        config.setMaxAge(Duration.ofHours(1));
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", config);
+        return source;
     }
 
     /**

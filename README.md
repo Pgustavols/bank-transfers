@@ -10,6 +10,24 @@ O projeto está em construção seguindo o roadmap em [`CLAUDE.md`](CLAUDE.md).
 A documentação completa (arquitetura, como rodar, tabela de erros e ADRs) será
 escrita na Etapa 14.
 
+## Frontend (Angular)
+
+Com a infraestrutura e os dois serviços no ar (Compose ou `./mvnw`), suba o
+dev server:
+
+```bash
+cd frontend
+npm install
+npm start          # http://localhost:4200
+```
+
+O login usa Authorization Code + PKCE pelo client público `minibanco-web`
+(ver `docs/adr/0010-frontend-angular-pkce.md`). O realm versionado não tem
+usuários: crie o seu no console do Keycloak em http://localhost:8082
+(`webOrigins`/`redirectUris` já apontam para `http://localhost:4200`). Se o
+container do Keycloak já existia antes da Etapa 15, recrie-o para importar o
+client novo: `docker compose up -d --force-recreate keycloak`.
+
 ## Limitações conhecidas e o que eu faria diferente
 
 - **Crescimento das tabelas:** `outbox_event` (account-service) e

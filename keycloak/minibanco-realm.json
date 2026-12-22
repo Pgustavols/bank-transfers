@@ -1,5 +1,6 @@
 {
   "realm": "minibanco",
+  "displayName": "Nexo",
   "enabled": true,
   "sslRequired": "none",
   "registrationAllowed": false,
@@ -17,6 +18,23 @@
       "serviceAccountsEnabled": false,
       "redirectUris": ["http://localhost:4200/*"],
       "webOrigins": ["http://localhost:4200", "http://localhost:8080", "http://127.0.0.1:8080"]
+    },
+    {
+      "clientId": "minibanco-web",
+      "name": "Mini Banco Web (Angular)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:4200/*"],
+      "webOrigins": ["http://localhost:4200"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:4200/*"
+      }
     }
   ]
 }

@@ -1,0 +1,54 @@
+<mat-toolbar class="topbar">
+  <span class="brand">
+    <mat-icon>account_balance</mat-icon>
+    Nexo
+  </span>
+
+  @if (auth.loggedIn()) {
+    <nav class="nav">
+      <a mat-button routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
+        <mat-icon>account_balance_wallet</mat-icon>
+        Contas
+      </a>
+      <a mat-button routerLink="/transfer" routerLinkActive="active">
+        <mat-icon>swap_horiz</mat-icon>
+        Transferência
+      </a>
+      <a mat-button routerLink="/notifications" routerLinkActive="active">
+        <mat-icon>notifications</mat-icon>
+        Notificações
+      </a>
+    </nav>
+    <span class="spacer"></span>
+    <span class="user">
+      <mat-icon>person</mat-icon>
+      {{ auth.userName() }}
+    </span>
+    <button mat-stroked-button type="button" (click)="auth.logout()">
+      <mat-icon>logout</mat-icon>
+      Sair
+    </button>
+  } @else {
+    <span class="spacer"></span>
+  }
+</mat-toolbar>
+
+<main class="content">
+  @if (auth.loggedIn()) {
+    <router-outlet />
+  } @else {
+    <section class="login-hero">
+      <mat-card appearance="raised" class="login-card">
+        <mat-card-content>
+          <div class="login-icon"><mat-icon>account_balance</mat-icon></div>
+          <h1>Nexo</h1>
+          <p>Transferências bancárias de demonstração. Entre com sua conta do Keycloak para começar.</p>
+          <button mat-flat-button type="button" (click)="auth.login()">
+            <mat-icon>login</mat-icon>
+            Entrar com Keycloak
+          </button>
+        </mat-card-content>
+      </mat-card>
+    </section>
+  }
+</main>
