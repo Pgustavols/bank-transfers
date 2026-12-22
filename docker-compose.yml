@@ -97,6 +97,8 @@ services:
       - "127.0.0.1:8082:8080"
     volumes:
       - ./keycloak/minibanco-realm.json:/opt/keycloak/data/import/minibanco-realm.json
+      # Tema de login da Nexo (parent=keycloak + CSS proprio), somente leitura.
+      - ./keycloak/themes/nexo:/opt/keycloak/themes/nexo:ro
     healthcheck:
       # A imagem nao traz curl nem wget; o bash faz a requisicao HTTP na mao.
       test:

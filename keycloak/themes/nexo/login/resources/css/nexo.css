@@ -1,0 +1,157 @@
+:root {
+  --nexo-ink: #142340;
+  --nexo-blue: #1452cc;
+  --nexo-muted: #475569;
+  --nexo-border: #d8e1ee;
+  --nexo-bg: #f5f7fb;
+}
+
+html.login-pf,
+body {
+  min-height: 100%;
+  background: var(--nexo-bg);
+  color: var(--nexo-ink);
+  font-family: system-ui, sans-serif;
+}
+
+.login-pf body {
+  background: var(--nexo-bg);
+}
+
+.login-pf-page {
+  min-height: 100vh;
+  padding: 2rem 1rem;
+}
+
+#kc-header {
+  margin: 0 auto 1.5rem;
+}
+
+#kc-header-wrapper {
+  padding: 0;
+  color: var(--nexo-blue);
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -.05em;
+  text-transform: none;
+}
+
+.login-pf-page .card-pf {
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  border: 1px solid var(--nexo-border);
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 16px 40px rgb(16 39 82 / 8%);
+}
+
+#kc-page-title {
+  color: var(--nexo-ink);
+  font-size: clamp(1.75rem, 4vw, 2.35rem);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -.04em;
+}
+
+#kc-form label,
+#kc-form input,
+#kc-form button,
+#kc-form a {
+  font-size: .9375rem;
+}
+
+#kc-form .form-control {
+  min-height: 48px;
+  border: 1px solid #7c8da7;
+  border-radius: 8px;
+  color: var(--nexo-ink);
+  background: #fff;
+}
+
+#kc-form .input-group button {
+  min-width: 44px;
+  min-height: 48px;
+}
+
+#kc-login {
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  background: var(--nexo-blue);
+  font-weight: 700;
+}
+
+#kc-login:hover {
+  background: #1044ac;
+}
+
+.login-pf-page :is(input, button, a, select):focus-visible {
+  outline: 2px solid var(--nexo-blue);
+  outline-offset: 3px;
+}
+
+#kc-form [aria-invalid="true"] {
+  border-color: #b42318;
+}
+
+#input-error,
+.login-pf-page .alert-error {
+  color: #991b1b;
+}
+
+@media (min-width: 960px) {
+  .login-pf-page {
+    position: relative;
+    display: grid;
+    grid-template-columns: 44% 56%;
+    grid-template-rows: auto 1fr auto;
+    align-items: center;
+    padding: 3rem 0;
+  }
+
+  .login-pf-page::before {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 44%;
+    background:
+      repeating-radial-gradient(
+        ellipse at 100% 100%,
+        transparent 0 20px,
+        rgb(165 197 255 / 16%) 21px 22px,
+        transparent 23px 30px
+      ),
+      linear-gradient(145deg, #102752, #193f83);
+    content: "";
+    pointer-events: none;
+  }
+
+  #kc-header {
+    position: relative;
+    grid-column: 1;
+    grid-row: 1 / -1;
+    justify-self: start;
+    align-self: start;
+    margin: 0;
+    padding: 0 3rem;
+  }
+
+  #kc-header-wrapper {
+    color: #fff;
+    font-size: 2.5rem;
+  }
+
+  .login-pf-page .card-pf {
+    grid-column: 2;
+    grid-row: 2;
+    width: calc(100% - 4rem);
+  }
+
+  .login-pf-page > footer {
+    grid-column: 2;
+    grid-row: 3;
+  }
+}
