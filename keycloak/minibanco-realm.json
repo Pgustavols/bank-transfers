@@ -3,8 +3,12 @@
   "displayName": "Nexo",
   "enabled": true,
   "sslRequired": "none",
-  "registrationAllowed": false,
-  "loginWithEmailAllowed": false,
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "verifyEmail": false,
   "clients": [
     {
       "clientId": "minibanco-cli",

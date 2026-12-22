@@ -16,3 +16,4 @@ guardar o **porquê** — o código já mostra o **como**.
 | [0008](0008-docker-multistage-and-compose.md) | Imagens multi-stage e aplicação completa no Compose | Aceito |
 | [0009](0009-kubernetes-kind.md) | Aplicação completa no Kubernetes local (kind) com sondas do Actuator | Aceito |
 | [0010](0010-frontend-angular-pkce.md) | Frontend Angular com Authorization Code + PKCE e CORS restrito | Aceito |
+| [0011](0011-self-service-single-account.md) | Cadastro self-service, conta única e diretório de destinos | Aceito |

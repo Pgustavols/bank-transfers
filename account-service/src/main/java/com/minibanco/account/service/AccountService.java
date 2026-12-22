@@ -1,13 +1,14 @@
 package com.minibanco.account.service;
 
+import com.minibanco.account.api.dto.AccountDirectoryEntry;
 import com.minibanco.account.api.dto.AccountResponse;
-import com.minibanco.account.api.dto.CreateAccountRequest;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.security.CurrentUser;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -34,12 +35,22 @@ public class AccountService {
         this.idempotencyService = idempotencyService;
     }
 
-    @Transactional
-    public AccountResponse create(CreateAccountRequest request) {
-        // O dono e o sub do token, nao um campo do body: o cliente nao escolhe.
-        Account account = accountRepository.save(
-                new Account(request.holderName(), currentUser.subject()));
-        return AccountResponse.from(account);
+    /**
+     * Abre a conta do usuario autenticado, se ele ainda nao tiver uma.
+     *
+     * <p>E idempotente: chamar de novo devolve a mesma conta. O titular vem
+     * do token (nunca do body). O isolamento SERIALIZABLE mais o lock
+     * pessimista na leitura (UPDLOCK no SQL Server) fazem dois primeiros
+     * acessos simultaneos serializarem: o segundo espera o commit do primeiro
+     * e encontra a conta, em vez de criar outra ou dar deadlock.
+     */
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    public AccountResponse openForCurrentUser() {
+        String subject = currentUser.subject();
+        return accountRepository.findFirstByOwnerSubjectOrderByIdAsc(subject)
+                .map(AccountResponse::from)
+                .orElseGet(() -> AccountResponse.from(
+                        accountRepository.save(new Account(currentUser.displayName(), subject))));
     }
 
     public AccountResponse deposit(Long id, BigDecimal amount, String idempotencyKey) {
@@ -53,6 +64,29 @@ public class AccountService {
             account.credit(amount);
             return AccountResponse.from(account);
         });
+    }
+
+    public AccountResponse withdraw(Long id, BigDecimal amount, String idempotencyKey) {
+        String fingerprint = "POST /accounts/" + id + "/withdrawals|amount="
+                + canonicalAmount(amount);
+        return idempotencyService.execute(idempotencyKey, fingerprint, AccountResponse.class, () -> {
+            Account account = findOwnedAccount(id);
+            // debit() recusa saldo insuficiente com 422 antes de gravar.
+            account.debit(amount);
+            return AccountResponse.from(account);
+        });
+    }
+
+    /**
+     * Diretorio de contas de outros usuarios para o seletor de destino da
+     * transferencia. Expoe apenas id e titular: saldo e dono ficam de fora.
+     */
+    @Transactional(readOnly = true)
+    public List<AccountDirectoryEntry> directory() {
+        return accountRepository.findByOwnerSubjectNotOrderByHolderNameAsc(currentUser.subject())
+                .stream()
+                .map(account -> new AccountDirectoryEntry(account.getId(), account.getHolderName()))
+                .toList();
     }
 
     @Transactional(readOnly = true)

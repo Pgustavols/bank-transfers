@@ -37,23 +37,24 @@ public class OpenApiConfig {
     @Bean
     public OpenAPI miniBancoOpenAPI() {
         return new OpenAPI().info(new Info()
-                .title("Mini Banco - Account Service")
+                .title("Nexo - Account Service")
                 .version("v1")
                 .description("""
-                        API de contas e transferencias do Mini Banco.
+                        API de contas e transferencias do Nexo.
 
                         - Valores monetarios sempre com 2 casas decimais.
                         - Erros seguem o padrao ProblemDetail (RFC 7807).
-                        - Deposite em uma conta antes de transferir.
-                        - Deposito e transferencia exigem o header Idempotency-Key,
+                        - Cada usuario tem uma conta unica, criada no primeiro
+                          acesso (POST /accounts/me) com o nome do token.
+                        - Deposito, saque e transferencia exigem o header Idempotency-Key,
                           unico por usuario; repetir a chave com o mesmo corpo devolve
                           o resultado original, e com outro corpo retorna 409.
                         - Endpoints de negocio exigem Bearer JWT do Keycloak.
                           A conta fica presa ao claim sub de quem a criou.
 
                         Para autenticar: clique em Authorize, informe usuario e senha
-                        do realm minibanco (ex.: alice.etapa9) e confirme. O Swagger UI
-                        busca o token no Keycloak sozinho.
+                        do realm minibanco e confirme. O Swagger UI busca o token no
+                        Keycloak sozinho.
                         """))
                 .addSecurityItem(new SecurityRequirement().addList("keycloak"))
                 .components(new Components().addSecuritySchemes("keycloak",

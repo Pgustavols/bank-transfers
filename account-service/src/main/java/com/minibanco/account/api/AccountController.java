@@ -1,23 +1,22 @@
 package com.minibanco.account.api;
 
+import com.minibanco.account.api.dto.AccountDirectoryEntry;
 import com.minibanco.account.api.dto.AccountResponse;
-import com.minibanco.account.api.dto.CreateAccountRequest;
 import com.minibanco.account.api.dto.DepositRequest;
+import com.minibanco.account.api.dto.WithdrawRequest;
 import com.minibanco.account.service.AccountService;
-import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -27,7 +26,7 @@ import java.util.List;
  *
  * <p>Camada fina: valida a entrada e delega para o service.
  */
-@Tag(name = "Accounts", description = "Criacao, consulta e deposito em contas")
+@Tag(name = "Accounts", description = "Conta unica do usuario, deposito, saque e diretorio")
 @RestController
 @RequestMapping("/accounts")
 public class AccountController {
@@ -38,18 +37,17 @@ public class AccountController {
         this.accountService = accountService;
     }
 
-    @Operation(summary = "Cria uma conta",
-            description = "O saldo inicial e sempre 0.00; o nome do titular e obrigatorio.")
+    @Operation(summary = "Abre (ou devolve) a conta do usuario autenticado",
+            description = "Idempotente. Na primeira chamada cria uma conta com saldo "
+                    + "0.00 e titular vindo do token (claim name); nas seguintes devolve "
+                    + "a mesma conta. Cada usuario tem no maximo uma conta.")
     @ApiResponses({
-            @ApiResponse(responseCode = "201", description = "Conta criada para o sub do token"),
-            @ApiResponse(responseCode = "400",
-                    description = "holderName ausente, vazio ou com mais de 100 caracteres"),
+            @ApiResponse(responseCode = "200", description = "Conta criada agora ou ja existente"),
             @ApiResponse(responseCode = "401", description = "Token ausente ou invalido")
     })
-    @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public AccountResponse create(@Valid @RequestBody CreateAccountRequest request) {
-        return accountService.create(request);
+    @PostMapping("/me")
+    public AccountResponse openMyAccount() {
+        return accountService.openForCurrentUser();
     }
 
     @Operation(summary = "Deposita um valor na conta",
@@ -76,6 +74,43 @@ public class AccountController {
         return accountService.deposit(id, request.amount(), idempotencyKey);
     }
 
+    @Operation(summary = "Saca um valor da conta",
+            description = "Subtrai o valor do saldo e devolve a conta atualizada. "
+                    + "Saldo insuficiente retorna 422. Exige Idempotency-Key unica "
+                    + "por usuario, como o deposito.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Saque aplicado ou resultado original repetido"),
+            @ApiResponse(responseCode = "400",
+                    description = "Valor invalido ou Idempotency-Key ausente/invalida"),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido"),
+            @ApiResponse(responseCode = "403", description = "Conta de outra pessoa"),
+            @ApiResponse(responseCode = "404", description = "Conta inexistente"),
+            @ApiResponse(responseCode = "409",
+                    description = "Idempotency-Key reutilizada com outro corpo ou conta modificada simultaneamente"),
+            @ApiResponse(responseCode = "422", description = "Saldo insuficiente")
+    })
+    @PostMapping("/{id}/withdrawals")
+    public AccountResponse withdraw(
+            @PathVariable Long id,
+            @Parameter(description = "Chave unica por usuario para repetir a requisicao com seguranca",
+                    required = true, example = "saque-2026-0001")
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody WithdrawRequest request) {
+        return accountService.withdraw(id, request.amount(), idempotencyKey);
+    }
+
+    @Operation(summary = "Diretorio de contas de outros usuarios",
+            description = "Usado no seletor de destino da transferencia. Devolve "
+                    + "apenas id e nome do titular; saldo e owner_subject nao saem.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Contas de outros usuarios"),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido")
+    })
+    @GetMapping("/directory")
+    public List<AccountDirectoryEntry> directory() {
+        return accountService.directory();
+    }
+
     @Operation(summary = "Busca uma conta pelo id")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Conta encontrada"),
@@ -88,7 +123,9 @@ public class AccountController {
         return accountService.findById(id);
     }
 
-    @Operation(summary = "Lista as contas do usuario autenticado")
+    @Operation(summary = "Lista as contas do usuario autenticado",
+            description = "Mantido para consulta; a UI usa POST /accounts/me, que "
+                    + "devolve a conta unica do usuario.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Contas cujo owner_subject e o sub do token"),
             @ApiResponse(responseCode = "401", description = "Token ausente ou invalido")
