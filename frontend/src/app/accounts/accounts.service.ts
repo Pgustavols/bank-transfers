@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URLS } from '../core/config';
-import { Account, AccountDirectoryEntry } from './account.model';
+import { Account, AccountDirectoryEntry, AccountMovement } from './account.model';
 
 @Injectable({ providedIn: 'root' })
 export class AccountsService {
@@ -20,6 +20,11 @@ export class AccountsService {
   /** Contas de outros usuarios, so com id e titular (sem saldo). */
   directory(): Observable<AccountDirectoryEntry[]> {
     return this.http.get<AccountDirectoryEntry[]>(`${this.baseUrl}/directory`);
+  }
+
+  /** Movimentacoes recentes da conta do usuario logado. */
+  movements(id: number): Observable<AccountMovement[]> {
+    return this.http.get<AccountMovement[]>(`${this.baseUrl}/${id}/movements`);
   }
 
   deposit(id: number, amount: number): Observable<Account> {

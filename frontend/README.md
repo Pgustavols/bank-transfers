@@ -30,10 +30,11 @@ No primeiro acesso, o app chama `POST /accounts/me`: o backend cria a conta
 
 - `src/app/core/` — configuração de OIDC/API, `AuthService`, interceptor que
   anexa o Bearer, guard de rota e tradução de `ProblemDetail`.
-- `src/app/dashboard/` — página logada que orquestra conta, transferência e
-  notificações e só chama a API quando o shell emite um evento.
+- `src/app/dashboard/` — página logada que orquestra conta, movimentações,
+  transferência e notificações e só chama a API quando o shell emite um evento.
 - `src/app/nexo/` — shell visual da Nexo (`NexoShellComponent`): saldo, ações
-  rápidas, formulários Reactive Forms e fluxo de transferência em duas etapas.
+  rápidas, movimentações recentes, formulários Reactive Forms, fluxo de
+  transferência em duas etapas e central de notificações.
 - `src/app/accounts/`, `src/app/transfers/` e `src/app/notifications/` —
   models e serviços HTTP de cada recurso.
 - `src/styles.css` — estilos globais mínimos.
@@ -44,5 +45,6 @@ adiciona `resources/css/nexo.css` e mensagens `pt-BR`/`en`; os templates
 original do Keycloak). O realm aponta `loginTheme: nexo`.
 
 Detalhes das decisões em `docs/adr/0010-frontend-angular-pkce.md`,
-`docs/adr/0011-self-service-single-account.md` e
-`docs/adr/0012-nexo-theme-and-ui.md`.
+`docs/adr/0011-self-service-single-account.md`,
+`docs/adr/0012-nexo-theme-and-ui.md` e
+`docs/adr/0013-notifications-by-owner-and-movements.md`.

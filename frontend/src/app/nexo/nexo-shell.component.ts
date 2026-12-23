@@ -17,6 +17,14 @@ export interface NexoNotice {
   description: string;
 }
 
+export interface NexoMovement {
+  id: number;
+  title: string;
+  description: string;
+  amountCents: number;
+  direction: 'in' | 'out';
+}
+
 /** Pedido de transferencia para o componente pai chamar a API. */
 export interface NexoTransfer {
   recipientId: number;
@@ -37,6 +45,7 @@ export class NexoShellComponent {
   @Input({ required: true }) accountNumber = '';
   @Input({ required: true }) balanceCents = 0;
   @Input() recipients: NexoRecipient[] = [];
+  @Input() movements: NexoMovement[] = [];
   @Input() notices: NexoNotice[] = [];
   @Input() pending = false;
   @Input() apiError = '';
@@ -68,10 +77,38 @@ export class NexoShellComponent {
     amount: ['', Validators.required],
   });
 
+  get greetingName(): string {
+    const trimmed = this.name.trim();
+    return trimmed ? trimmed.split(/\s+/)[0] : '';
+  }
+
+  get initials(): string {
+    return this.initialsOf(this.name);
+  }
+
+  get currentViewLabel(): string {
+    return this.views.find((item) => item.id === this.view)?.label ?? '';
+  }
+
+  initialsOf(name: string): string {
+    return name
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? '')
+      .join('') || '?';
+  }
+
+  accountSuffix(id: number): string {
+    return String(id).padStart(4, '0');
+  }
+
   open(view: View): void {
     if (this.pending) return;
     this.view = view;
     this.review = null;
+    this.cashAction = null;
     this.validationError = '';
     this.viewChanged.emit();
     if (view === 'notificacoes') this.notificationsOpened.emit();
@@ -80,6 +117,19 @@ export class NexoShellComponent {
   openCash(action: CashAction): void {
     this.cashAction = this.cashAction === action ? null : action;
     this.cashForm.reset({ amount: '' });
+    this.validationError = '';
+  }
+
+  closeCash(): void {
+    if (this.pending) return;
+    this.cashAction = null;
+    this.validationError = '';
+    this.cashForm.reset({ amount: '' });
+  }
+
+  backToEdit(): void {
+    if (this.pending) return;
+    this.review = null;
     this.validationError = '';
   }
 
