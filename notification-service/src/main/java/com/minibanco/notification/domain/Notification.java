@@ -13,8 +13,8 @@ import java.time.Instant;
 /**
  * Notificacao registrada a partir de uma transferencia concluida.
  *
- * <p>Guarda os ids e o valor do evento; nao acessa as tabelas do
- * account-service, porque cada servico tem o proprio banco.
+ * <p>Guarda os ids, os subjects dos donos e o valor do evento; nao acessa as
+ * tabelas do account-service, porque cada servico tem o proprio banco.
  */
 @Entity
 @Table(name = "notification")
@@ -33,6 +33,12 @@ public class Notification {
     @Column(name = "to_account_id", nullable = false)
     private Long toAccountId;
 
+    @Column(name = "from_owner_subject", length = 255)
+    private String fromOwnerSubject;
+
+    @Column(name = "to_owner_subject", length = 255)
+    private String toOwnerSubject;
+
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
 
@@ -47,10 +53,13 @@ public class Notification {
     }
 
     public Notification(Long transferId, Long fromAccountId, Long toAccountId,
+                        String fromOwnerSubject, String toOwnerSubject,
                         BigDecimal amount, Instant occurredAt) {
         this.transferId = transferId;
         this.fromAccountId = fromAccountId;
         this.toAccountId = toAccountId;
+        this.fromOwnerSubject = fromOwnerSubject;
+        this.toOwnerSubject = toOwnerSubject;
         this.amount = amount;
         this.occurredAt = occurredAt;
         this.receivedAt = Instant.now();
@@ -70,6 +79,14 @@ public class Notification {
 
     public Long getToAccountId() {
         return toAccountId;
+    }
+
+    public String getFromOwnerSubject() {
+        return fromOwnerSubject;
+    }
+
+    public String getToOwnerSubject() {
+        return toOwnerSubject;
     }
 
     public BigDecimal getAmount() {

@@ -163,6 +163,10 @@ services:
       DB_USERNAME: sa
       MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?defina MSSQL_SA_PASSWORD no arquivo .env}"
       KAFKA_BOOTSTRAP_SERVERS: "kafka:29092"
+      # O issuer do token e o endereco publico; as chaves publicas sao
+      # buscadas pelo nome interno do Keycloak.
+      KEYCLOAK_ISSUER_URI: "http://localhost:8082/realms/minibanco"
+      KEYCLOAK_JWK_SET_URI: "http://keycloak:8080/realms/minibanco/protocol/openid-connect/certs"
     ports:
       - "127.0.0.1:8081:8081"
     healthcheck:

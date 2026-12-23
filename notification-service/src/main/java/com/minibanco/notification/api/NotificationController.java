@@ -21,8 +21,9 @@ public class NotificationController {
         this.notificationService = notificationService;
     }
 
+    /** Lista apenas as notificacoes do usuario autenticado. */
     @GetMapping
-    public List<NotificationResponse> findAll() {
-        return notificationService.findAll();
+    public List<NotificationResponse> findForCurrentUser() {
+        return notificationService.findForCurrentUser();
     }
 }

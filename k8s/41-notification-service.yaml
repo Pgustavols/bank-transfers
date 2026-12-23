@@ -69,6 +69,16 @@ spec:
                 configMapKeyRef:
                   name: minibanco-config
                   key: KAFKA_BOOTSTRAP_SERVERS
+            - name: KEYCLOAK_ISSUER_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: minibanco-config
+                  key: KEYCLOAK_ISSUER_URI
+            - name: KEYCLOAK_JWK_SET_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: minibanco-config
+                  key: KEYCLOAK_JWK_SET_URI
           resources:
             requests:
               memory: "256Mi"

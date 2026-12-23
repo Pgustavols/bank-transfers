@@ -4,9 +4,9 @@ import com.minibanco.notification.api.dto.NotificationResponse;
 import com.minibanco.notification.domain.Notification;
 import com.minibanco.notification.event.TransferCompletedEvent;
 import com.minibanco.notification.repository.NotificationRepository;
+import com.minibanco.notification.security.CurrentUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,9 +22,11 @@ public class NotificationService {
     private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
 
     private final NotificationRepository notificationRepository;
+    private final CurrentUser currentUser;
 
-    public NotificationService(NotificationRepository notificationRepository) {
+    public NotificationService(NotificationRepository notificationRepository, CurrentUser currentUser) {
         this.notificationRepository = notificationRepository;
+        this.currentUser = currentUser;
     }
 
     /**
@@ -48,15 +50,23 @@ public class NotificationService {
                 event.transferId(),
                 event.fromAccountId(),
                 event.toAccountId(),
+                event.fromOwnerSubject(),
+                event.toOwnerSubject(),
                 event.amount(),
                 event.occurredAt()));
         return NotificationResponse.from(notification);
     }
 
+    /**
+     * Notificacoes do usuario autenticado: ele precisa ser dono da conta de
+     * origem ou de destino. Notificacoes de terceiros nunca saem da consulta.
+     */
     @Transactional(readOnly = true)
-    public List<NotificationResponse> findAll() {
-        // Mais recentes primeiro: a ultima notificacao recebida aparece no topo.
-        return notificationRepository.findAll(Sort.by(Sort.Direction.DESC, "id")).stream()
+    public List<NotificationResponse> findForCurrentUser() {
+        String subject = currentUser.subject();
+        return notificationRepository
+                .findByFromOwnerSubjectOrToOwnerSubjectOrderByIdDesc(subject, subject)
+                .stream()
                 .map(NotificationResponse::from)
                 .toList();
     }
