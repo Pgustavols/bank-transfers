@@ -1,7 +1,9 @@
 package com.minibanco.account.api;
 
 import com.minibanco.account.domain.Account;
+import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
+import com.minibanco.account.repository.TransferRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -65,18 +67,26 @@ class SecurityIntegrationTest {
 
     private final MockMvc mockMvc;
     private final AccountRepository accountRepository;
+    private final AccountMovementRepository accountMovementRepository;
+    private final TransferRepository transferRepository;
     private final JsonMapper jsonMapper;
 
     SecurityIntegrationTest(MockMvc mockMvc,
                             AccountRepository accountRepository,
+                            AccountMovementRepository accountMovementRepository,
+                            TransferRepository transferRepository,
                             JsonMapper jsonMapper) {
         this.mockMvc = mockMvc;
         this.accountRepository = accountRepository;
+        this.accountMovementRepository = accountMovementRepository;
+        this.transferRepository = transferRepository;
         this.jsonMapper = jsonMapper;
     }
 
     @BeforeEach
     void cleanDatabase() {
+        accountMovementRepository.deleteAll();
+        transferRepository.deleteAll();
         accountRepository.deleteAll();
     }
 
@@ -263,6 +273,70 @@ class SecurityIntegrationTest {
         Account to = accountRepository.findById(toId).orElseThrow();
         assertEquals(0, new BigDecimal("100.00").compareTo(from.getBalance()));
         assertEquals(0, BigDecimal.ZERO.compareTo(to.getBalance()));
+    }
+
+    @Test
+    void shouldExposeOnlyOwnMovementsAndForbidOtherUsers() throws Exception {
+        long ownerId = createAccount(OWNER, "Paulo Gustavo");
+        long otherId = createAccount(OTHER, "Maria Silva");
+
+        mockMvc.perform(post("/accounts/{id}/deposits", ownerId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "movement-deposit")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 100.00}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/accounts/{id}/withdrawals", ownerId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "movement-withdraw")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 30.00}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/transfers")
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "movement-transfer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fromAccountId\":" + ownerId + ",\"toAccountId\":" + otherId
+                                + ",\"amount\": 20.00}"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/accounts/{id}/movements", ownerId))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/accounts/{id}/movements", ownerId).with(tokenFor(OTHER)))
+                .andExpect(status().isForbidden());
+
+        MvcResult ownerResult = mockMvc.perform(get("/accounts/{id}/movements", ownerId)
+                        .with(tokenFor(OWNER)))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode ownerMovements = jsonMapper.readTree(ownerResult.getResponse().getContentAsByteArray());
+        assertEquals(3, ownerMovements.size());
+        JsonNode transferOut = findMovement(ownerMovements, "TRANSFER_OUT");
+        assertEquals(0, new BigDecimal("20.00").compareTo(transferOut.get("amount").decimalValue()));
+        assertEquals(otherId, transferOut.get("counterpartyAccountId").asLong());
+        assertEquals("Maria Silva", transferOut.get("counterpartyName").asString());
+        assertEquals(0, new BigDecimal("30.00").compareTo(
+                findMovement(ownerMovements, "WITHDRAWAL").get("amount").decimalValue()));
+        assertEquals(0, new BigDecimal("100.00").compareTo(
+                findMovement(ownerMovements, "DEPOSIT").get("amount").decimalValue()));
+
+        MvcResult otherResult = mockMvc.perform(get("/accounts/{id}/movements", otherId)
+                        .with(tokenFor(OTHER)))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode otherMovements = jsonMapper.readTree(otherResult.getResponse().getContentAsByteArray());
+        assertEquals(1, otherMovements.size());
+        assertEquals("TRANSFER_IN", otherMovements.get(0).get("type").asString());
+        assertEquals("Paulo Gustavo", otherMovements.get(0).get("counterpartyName").asString());
+    }
+
+    private static JsonNode findMovement(JsonNode movements, String type) {
+        for (JsonNode movement : movements) {
+            if (type.equals(movement.get("type").asString())) {
+                return movement;
+            }
+        }
+        throw new AssertionError("movement not found: " + type);
     }
 
     private long createAccount(String subject, String holderName) throws Exception {

@@ -4,6 +4,7 @@ import com.minibanco.account.api.dto.CreateTransferRequest;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.event.TransferCompletedEvent;
 import com.minibanco.account.exception.InsufficientFundsException;
+import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.repository.IdempotencyRecordRepository;
 import com.minibanco.account.repository.OutboxEventRepository;
@@ -89,6 +90,7 @@ class TransferConcurrencyIntegrationTest {
             new KafkaContainer(DockerImageName.parse("apache/kafka:4.4.0"));
 
     private final AccountRepository accountRepository;
+    private final AccountMovementRepository accountMovementRepository;
     private final TransferRepository transferRepository;
     private final IdempotencyRecordRepository idempotencyRecordRepository;
     private final OutboxEventRepository outboxEventRepository;
@@ -98,6 +100,7 @@ class TransferConcurrencyIntegrationTest {
 
     TransferConcurrencyIntegrationTest(
             AccountRepository accountRepository,
+            AccountMovementRepository accountMovementRepository,
             TransferRepository transferRepository,
             IdempotencyRecordRepository idempotencyRecordRepository,
             OutboxEventRepository outboxEventRepository,
@@ -105,6 +108,7 @@ class TransferConcurrencyIntegrationTest {
             PlatformTransactionManager transactionManager,
             TransferEventTestListener eventListener) {
         this.accountRepository = accountRepository;
+        this.accountMovementRepository = accountMovementRepository;
         this.transferRepository = transferRepository;
         this.idempotencyRecordRepository = idempotencyRecordRepository;
         this.outboxEventRepository = outboxEventRepository;
@@ -115,9 +119,10 @@ class TransferConcurrencyIntegrationTest {
 
     @BeforeEach
     void cleanDatabase() {
-        // transfer tem FK para account: apaga os filhos primeiro.
+        // transfer e account_movement tem FK para account: apaga os filhos primeiro.
         idempotencyRecordRepository.deleteAll();
         outboxEventRepository.deleteAll();
+        accountMovementRepository.deleteAll();
         transferRepository.deleteAll();
         accountRepository.deleteAll();
         eventListener.clear();
