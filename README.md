@@ -32,14 +32,25 @@ importar o realm novo:
 
 No primeiro acesso, o backend cria automaticamente a **conta única** do
 usuário com o nome do token (ver `docs/adr/0011-self-service-single-account.md`).
-A tela de conta tem depósito e saque; a transferência usa a conta logada como
-origem e o diretório de contas de outros usuários como destino.
+O app tem três telas: **Minha conta** (saldo, depósito, saque e movimentações
+recentes), **Transferência** (destinatário, valor, revisão e confirmação) e
+**Notificações**. A transferência usa a conta logada como origem e o diretório
+de contas de outros usuários como destino.
+
+O histórico de movimentações sai de `GET /accounts/{id}/movements` (só o dono
+da conta). `GET /notifications` exige token do Keycloak e devolve apenas as
+notificações em que o `sub` autenticado é dono da conta de origem ou de
+destino (ver `docs/adr/0013-notifications-by-owner-and-movements.md`).
 
 ## Limitações conhecidas e o que eu faria diferente
 
-- **Crescimento das tabelas:** `outbox_event` (account-service) e
-  `notification` (notification-service) crescem sem limite; em produção
-  precisariam de expurgo/arquivamento periódico.
+- **Crescimento das tabelas:** `outbox_event`, `account` e
+  `account_movement` (account-service) e `notification` (notification-service)
+  crescem sem limite; em produção precisariam de expurgo/arquivamento
+  periódico.
+- **Notificações legadas:** linha gravada antes da coluna de owners ficar
+  disponível tem subjects nulos e não aparece para ninguém; em produção um
+  backfill consultaria os serviços de origem.
 - **Teste de contrato entre serviços:** não há teste que ligue o JSON escrito
   pelo `account-service` ao formato lido pelo `notification-service`; uma
   mudança de schema de um lado só seria detectada em execução. Ficou fora do
