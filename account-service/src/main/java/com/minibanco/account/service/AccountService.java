@@ -2,9 +2,12 @@ package com.minibanco.account.service;
 
 import com.minibanco.account.api.dto.AccountDirectoryEntry;
 import com.minibanco.account.api.dto.AccountResponse;
+import com.minibanco.account.api.dto.MovementResponse;
 import com.minibanco.account.domain.Account;
+import com.minibanco.account.domain.AccountMovement;
 import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountNotFoundException;
+import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.security.CurrentUser;
 import org.springframework.stereotype.Service;
@@ -24,13 +27,16 @@ import java.util.List;
 public class AccountService {
 
     private final AccountRepository accountRepository;
+    private final AccountMovementRepository accountMovementRepository;
     private final CurrentUser currentUser;
     private final IdempotencyService idempotencyService;
 
     public AccountService(AccountRepository accountRepository,
+                          AccountMovementRepository accountMovementRepository,
                           CurrentUser currentUser,
                           IdempotencyService idempotencyService) {
         this.accountRepository = accountRepository;
+        this.accountMovementRepository = accountMovementRepository;
         this.currentUser = currentUser;
         this.idempotencyService = idempotencyService;
     }
@@ -62,6 +68,7 @@ public class AccountService {
             Account account = findOwnedAccount(id);
             // Entidade gerenciada: o Hibernate detecta a mudanca de saldo no commit.
             account.credit(amount);
+            accountMovementRepository.save(AccountMovement.deposit(account.getId(), amount));
             return AccountResponse.from(account);
         });
     }
@@ -73,6 +80,7 @@ public class AccountService {
             Account account = findOwnedAccount(id);
             // debit() recusa saldo insuficiente com 422 antes de gravar.
             account.debit(amount);
+            accountMovementRepository.save(AccountMovement.withdrawal(account.getId(), amount));
             return AccountResponse.from(account);
         });
     }
@@ -86,6 +94,19 @@ public class AccountService {
         return accountRepository.findByOwnerSubjectNotOrderByHolderNameAsc(currentUser.subject())
                 .stream()
                 .map(account -> new AccountDirectoryEntry(account.getId(), account.getHolderName()))
+                .toList();
+    }
+
+    /**
+     * Movimentacoes recentes da conta do usuario autenticado, mais novas
+     * primeiro. A conta de outra pessoa continua respondendo 403.
+     */
+    @Transactional(readOnly = true)
+    public List<MovementResponse> movements(Long id) {
+        Account account = findOwnedAccount(id);
+        return accountMovementRepository.findTop10ByAccountIdOrderByCreatedAtDescIdDesc(account.getId())
+                .stream()
+                .map(MovementResponse::from)
                 .toList();
     }
 

@@ -9,6 +9,10 @@
   "duplicateEmailsAllowed": false,
   "resetPasswordAllowed": false,
   "verifyEmail": false,
+  "loginTheme": "nexo",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["pt-BR", "en"],
+  "defaultLocale": "pt-BR",
   "clients": [
     {
       "clientId": "minibanco-cli",

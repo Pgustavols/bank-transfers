@@ -2,10 +2,13 @@ package com.minibanco.account.service;
 
 import com.minibanco.account.api.dto.AccountDirectoryEntry;
 import com.minibanco.account.api.dto.AccountResponse;
+import com.minibanco.account.api.dto.MovementResponse;
 import com.minibanco.account.domain.Account;
+import com.minibanco.account.domain.AccountMovement;
 import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InsufficientFundsException;
+import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.security.CurrentUser;
 import org.junit.jupiter.api.Test;
@@ -35,6 +38,9 @@ class AccountServiceTest {
 
     @Mock
     private AccountRepository accountRepository;
+
+    @Mock
+    private AccountMovementRepository accountMovementRepository;
 
     @Mock
     private CurrentUser currentUser;
@@ -90,6 +96,7 @@ class AccountServiceTest {
         // Given
         runIdempotentOperation();
         Account account = new Account("Paulo Gustavo", OWNER);
+        org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
         when(currentUser.subject()).thenReturn(OWNER);
         when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
 
@@ -99,6 +106,7 @@ class AccountServiceTest {
         // Then
         assertEquals(0, new BigDecimal("100.00").compareTo(account.getBalance()));
         assertEquals(0, new BigDecimal("100.00").compareTo(response.balance()));
+        verify(accountMovementRepository).save(any(AccountMovement.class));
     }
 
     @Test
@@ -139,6 +147,7 @@ class AccountServiceTest {
     void shouldDecreaseBalanceOnWithdraw() {
         runIdempotentOperation();
         Account account = new Account("Paulo Gustavo", OWNER);
+        org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
         account.credit(new BigDecimal("100.00"));
         when(currentUser.subject()).thenReturn(OWNER);
         when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
@@ -147,6 +156,7 @@ class AccountServiceTest {
 
         assertEquals(0, new BigDecimal("70.00").compareTo(account.getBalance()));
         assertEquals(0, new BigDecimal("70.00").compareTo(response.balance()));
+        verify(accountMovementRepository).save(any(AccountMovement.class));
     }
 
     @Test
@@ -172,5 +182,35 @@ class AccountServiceTest {
 
         assertEquals(1, directory.size());
         assertEquals("Maria Silva", directory.getFirst().holderName());
+    }
+
+    @Test
+    void shouldReturnRecentMovementsOnlyForOwnedAccount() {
+        Account account = new Account("Paulo Gustavo", OWNER);
+        org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
+        AccountMovement movement = AccountMovement.deposit(1L, new BigDecimal("50.00"));
+        org.springframework.test.util.ReflectionTestUtils.setField(movement, "id", 10L);
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+        when(accountMovementRepository.findTop10ByAccountIdOrderByCreatedAtDescIdDesc(1L))
+                .thenReturn(List.of(movement));
+
+        List<MovementResponse> movements = accountService.movements(1L);
+
+        assertEquals(1, movements.size());
+        assertEquals(10L, movements.getFirst().id());
+        assertEquals(0, new BigDecimal("50.00").compareTo(movements.getFirst().amount()));
+        assertEquals(com.minibanco.account.domain.MovementType.DEPOSIT, movements.getFirst().type());
+    }
+
+    @Test
+    void shouldRejectMovementsOfSomeoneElsesAccount() {
+        Account account = new Account("Paulo Gustavo", "user-2");
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+
+        assertThrows(AccountForbiddenException.class, () -> accountService.movements(1L));
+        verify(accountMovementRepository, never())
+                .findTop10ByAccountIdOrderByCreatedAtDescIdDesc(any());
     }
 }

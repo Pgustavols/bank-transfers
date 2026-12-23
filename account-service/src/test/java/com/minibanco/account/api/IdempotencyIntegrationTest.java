@@ -1,5 +1,6 @@
 package com.minibanco.account.api;
 
+import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.repository.IdempotencyRecordRepository;
 import com.minibanco.account.repository.OutboxEventRepository;
@@ -65,6 +66,7 @@ class IdempotencyIntegrationTest {
 
     private final MockMvc mockMvc;
     private final AccountRepository accountRepository;
+    private final AccountMovementRepository accountMovementRepository;
     private final TransferRepository transferRepository;
     private final IdempotencyRecordRepository idempotencyRecordRepository;
     private final OutboxEventRepository outboxEventRepository;
@@ -72,12 +74,14 @@ class IdempotencyIntegrationTest {
 
     IdempotencyIntegrationTest(MockMvc mockMvc,
                               AccountRepository accountRepository,
+                              AccountMovementRepository accountMovementRepository,
                               TransferRepository transferRepository,
                               IdempotencyRecordRepository idempotencyRecordRepository,
                               OutboxEventRepository outboxEventRepository,
                               JsonMapper jsonMapper) {
         this.mockMvc = mockMvc;
         this.accountRepository = accountRepository;
+        this.accountMovementRepository = accountMovementRepository;
         this.transferRepository = transferRepository;
         this.idempotencyRecordRepository = idempotencyRecordRepository;
         this.outboxEventRepository = outboxEventRepository;
@@ -88,6 +92,7 @@ class IdempotencyIntegrationTest {
     void cleanDatabase() {
         idempotencyRecordRepository.deleteAll();
         outboxEventRepository.deleteAll();
+        accountMovementRepository.deleteAll();
         transferRepository.deleteAll();
         accountRepository.deleteAll();
     }

@@ -3,12 +3,14 @@ package com.minibanco.account.service;
 import com.minibanco.account.api.dto.CreateTransferRequest;
 import com.minibanco.account.api.dto.TransferResponse;
 import com.minibanco.account.domain.Account;
+import com.minibanco.account.domain.AccountMovement;
 import com.minibanco.account.domain.OutboxEvent;
 import com.minibanco.account.domain.Transfer;
 import com.minibanco.account.event.TransferCompletedEvent;
 import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InvalidTransferException;
+import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.repository.OutboxEventRepository;
 import com.minibanco.account.repository.TransferRepository;
@@ -26,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class TransferService {
 
     private final AccountRepository accountRepository;
+    private final AccountMovementRepository accountMovementRepository;
     private final TransferRepository transferRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final JsonMapper jsonMapper;
@@ -33,12 +36,14 @@ public class TransferService {
     private final IdempotencyService idempotencyService;
 
     public TransferService(AccountRepository accountRepository,
+                           AccountMovementRepository accountMovementRepository,
                            TransferRepository transferRepository,
                            OutboxEventRepository outboxEventRepository,
                            JsonMapper jsonMapper,
                            CurrentUser currentUser,
                            IdempotencyService idempotencyService) {
         this.accountRepository = accountRepository;
+        this.accountMovementRepository = accountMovementRepository;
         this.transferRepository = transferRepository;
         this.outboxEventRepository = outboxEventRepository;
         this.jsonMapper = jsonMapper;
@@ -70,12 +75,18 @@ public class TransferService {
 
             Transfer transfer = transferRepository.save(
                     new Transfer(from.getId(), to.getId(), request.amount()));
+            // Historico das duas pontas na mesma transacao do saldo.
+            accountMovementRepository.save(AccountMovement.transferOut(
+                    from.getId(), request.amount(), to.getId(), to.getHolderName(), transfer.getCreatedAt()));
+            accountMovementRepository.save(AccountMovement.transferIn(
+                    to.getId(), request.amount(), from.getId(), from.getHolderName(), transfer.getCreatedAt()));
             // Outbox: o evento entra na MESMA transacao do debito/credito.
             // Se o commit falhar (ex.: lock otimista), a linha some junto e
             // nenhum evento e publicado. O OutboxPublisher envia depois e,
             // se o Kafka cair, reenvia na proxima rodada.
             outboxEventRepository.save(new OutboxEvent(
-                    TransferCompletedEvent.TOPIC, transfer.getId(), serialize(TransferCompletedEvent.from(transfer))));
+                    TransferCompletedEvent.TOPIC, transfer.getId(),
+                    serialize(TransferCompletedEvent.from(transfer, from, to))));
             return TransferResponse.from(transfer);
         });
     }

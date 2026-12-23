@@ -7,14 +7,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
@@ -31,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -38,12 +38,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Fluxo completo do notification-service: evento no Kafka real, consumidor
  * gravando no SQL Server real e API expondo a notificacao. Tambem prova a
- * idempotencia (evento reentregue) e o caminho de retry ate a DLT.
+ * idempotencia (evento reentregue), o filtro por usuario autenticado e o
+ * caminho de retry ate a DLT.
  */
 @SpringBootTest(properties = {
         "spring.datasource.password=testcontainers"
 })
 @Testcontainers
+@AutoConfigureMockMvc
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @Import(NotificationFlowIntegrationTest.DltTestConfig.class)
 class NotificationFlowIntegrationTest {
@@ -60,18 +62,17 @@ class NotificationFlowIntegrationTest {
 
     private final KafkaTemplate<String, TransferCompletedEvent> kafkaTemplate;
     private final NotificationRepository notificationRepository;
-    private final WebApplicationContext webApplicationContext;
+    private final MockMvc mockMvc;
     private final DltTestListener dltTestListener;
-    private MockMvc mockMvc;
 
     NotificationFlowIntegrationTest(
             KafkaTemplate<String, TransferCompletedEvent> kafkaTemplate,
             NotificationRepository notificationRepository,
-            WebApplicationContext webApplicationContext,
+            MockMvc mockMvc,
             DltTestListener dltTestListener) {
         this.kafkaTemplate = kafkaTemplate;
         this.notificationRepository = notificationRepository;
-        this.webApplicationContext = webApplicationContext;
+        this.mockMvc = mockMvc;
         this.dltTestListener = dltTestListener;
     }
 
@@ -79,14 +80,13 @@ class NotificationFlowIntegrationTest {
     void setUp() {
         notificationRepository.deleteAll();
         dltTestListener.clear();
-        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
     }
 
     @Test
     void shouldConsumeTransferCompletedAndExposeItOnNotificationsEndpoint() throws Exception {
         Instant occurredAt = Instant.parse("2026-12-17T12:00:00Z");
         TransferCompletedEvent event = new TransferCompletedEvent(
-                42L, 1L, 2L, new BigDecimal("30.00"), occurredAt);
+                42L, 1L, 2L, "user-1", "user-2", new BigDecimal("30.00"), occurredAt);
 
         kafkaTemplate.send(TransferCompletedEvent.TOPIC, "42", event);
 
@@ -94,7 +94,7 @@ class NotificationFlowIntegrationTest {
 
         assertEquals(1, notificationRepository.count());
         assertEquals(42L, notificationRepository.findAll().getFirst().getTransferId());
-        mockMvc.perform(get("/notifications"))
+        mockMvc.perform(get("/notifications").with(jwt().jwt(token -> token.subject("user-1"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].transferId").value(42))
@@ -105,12 +105,51 @@ class NotificationFlowIntegrationTest {
     }
 
     @Test
+    void shouldRequireTokenToReadNotifications() throws Exception {
+        mockMvc.perform(get("/notifications"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void shouldReturnOnlyNotificationsOfAuthenticatedUser() throws Exception {
+        Instant occurredAt = Instant.parse("2026-12-17T12:00:00Z");
+        TransferCompletedEvent anaToPaulo = new TransferCompletedEvent(
+                51L, 1L, 2L, "ana-sub", "paulo-sub", new BigDecimal("12.00"), occurredAt);
+        TransferCompletedEvent brunoToCarla = new TransferCompletedEvent(
+                52L, 3L, 4L, "bruno-sub", "carla-sub", new BigDecimal("80.00"), occurredAt);
+
+        kafkaTemplate.send(TransferCompletedEvent.TOPIC, "51", anaToPaulo);
+        kafkaTemplate.send(TransferCompletedEvent.TOPIC, "52", brunoToCarla);
+        awaitNotificationForTransfer(52L);
+
+        // A origem ve so a propria transferencia.
+        mockMvc.perform(get("/notifications").with(jwt().jwt(token -> token.subject("ana-sub"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].transferId").value(51));
+        // O destino tambem ve apenas a transferencia em que participa.
+        mockMvc.perform(get("/notifications").with(jwt().jwt(token -> token.subject("paulo-sub"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].transferId").value(51));
+        // Outro usuario so ve a notificacao dele.
+        mockMvc.perform(get("/notifications").with(jwt().jwt(token -> token.subject("bruno-sub"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].transferId").value(52));
+        // Quem nao participa de nenhuma transferencia recebe lista vazia.
+        mockMvc.perform(get("/notifications").with(jwt().jwt(token -> token.subject("sem-transferencias"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
     void shouldRecordOnlyOneNotificationWhenSameEventIsDeliveredTwice() throws Exception {
         Instant occurredAt = Instant.parse("2026-12-17T12:00:00Z");
         TransferCompletedEvent duplicated = new TransferCompletedEvent(
-                43L, 1L, 2L, new BigDecimal("15.00"), occurredAt);
+                43L, 1L, 2L, "user-1", "user-2", new BigDecimal("15.00"), occurredAt);
         TransferCompletedEvent marker = new TransferCompletedEvent(
-                44L, 2L, 3L, new BigDecimal("5.00"), occurredAt);
+                44L, 2L, 3L, "user-2", "user-3", new BigDecimal("5.00"), occurredAt);
 
         kafkaTemplate.send(TransferCompletedEvent.TOPIC, "43", duplicated);
         // Reentrega do mesmo evento (outbox at-least-once / retry).
@@ -130,7 +169,7 @@ class NotificationFlowIntegrationTest {
     void shouldMoveEventToDeadLetterTopicAfterRetriesWhenProcessingKeepsFailing() throws Exception {
         // Valor negativo viola CHECK (amount > 0) no banco: toda tentativa falha.
         TransferCompletedEvent poison = new TransferCompletedEvent(
-                99L, 1L, 2L, new BigDecimal("-1.00"), Instant.now());
+                99L, 1L, 2L, "user-1", "user-2", new BigDecimal("-1.00"), Instant.now());
 
         kafkaTemplate.send(TransferCompletedEvent.TOPIC, "99", poison);
 

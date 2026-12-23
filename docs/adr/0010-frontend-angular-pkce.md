@@ -1,5 +1,10 @@
 # ADR 0010 — Frontend Angular com Authorization Code + PKCE e CORS restrito
 
+> **Atualização (ADR 0012):** a interface Angular Material descrita abaixo foi
+> substituída pelo shell Nexo com Reactive Forms; o tema de login passou a ser
+> o tema `nexo`. As decisões de PKCE, client público, CORS e `ProblemDetail`
+> continuam valendo.
+
 ## Contexto
 
 A Etapa 15 pede um frontend Angular mínimo: login pelo Keycloak, contas,

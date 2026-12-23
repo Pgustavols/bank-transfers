@@ -3,6 +3,7 @@ package com.minibanco.account.service;
 import com.minibanco.account.api.dto.CreateTransferRequest;
 import com.minibanco.account.api.dto.TransferResponse;
 import com.minibanco.account.domain.Account;
+import com.minibanco.account.domain.AccountMovement;
 import com.minibanco.account.domain.OutboxEvent;
 import com.minibanco.account.domain.Transfer;
 import com.minibanco.account.event.TransferCompletedEvent;
@@ -10,6 +11,7 @@ import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidTransferException;
+import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.repository.OutboxEventRepository;
 import com.minibanco.account.repository.TransferRepository;
@@ -44,6 +46,9 @@ class TransferServiceTest {
 
     @Mock
     private AccountRepository accountRepository;
+
+    @Mock
+    private AccountMovementRepository accountMovementRepository;
 
     @Mock
     private TransferRepository transferRepository;
@@ -94,6 +99,8 @@ class TransferServiceTest {
         runIdempotentOperation();
         Account from = accountWithBalance("From", "100.00");
         Account to = accountWithBalance("To", "other-user", "0.00");
+        ReflectionTestUtils.setField(from, "id", 1L);
+        ReflectionTestUtils.setField(to, "id", 2L);
         when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
         when(accountRepository.findById(2L)).thenReturn(Optional.of(to));
         when(transferRepository.save(any(Transfer.class)))
@@ -140,8 +147,11 @@ class TransferServiceTest {
         assertEquals(7L, event.transferId());
         assertEquals(1L, event.fromAccountId());
         assertEquals(2L, event.toAccountId());
+        assertEquals(OWNER, event.fromOwnerSubject());
+        assertEquals(OWNER, event.toOwnerSubject());
         assertEquals(0, new BigDecimal("30.00").compareTo(event.amount()));
         assertNotNull(event.occurredAt());
+        verify(accountMovementRepository, org.mockito.Mockito.times(2)).save(any(AccountMovement.class));
 
         ArgumentCaptor<OutboxEvent> outboxCaptor = ArgumentCaptor.forClass(OutboxEvent.class);
         verify(outboxEventRepository).save(outboxCaptor.capture());
@@ -158,6 +168,8 @@ class TransferServiceTest {
         runIdempotentOperation();
         Account from = accountWithBalance("From", "50.00");
         Account to = accountWithBalance("To", "0.00");
+        ReflectionTestUtils.setField(from, "id", 1L);
+        ReflectionTestUtils.setField(to, "id", 2L);
         when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
         when(accountRepository.findById(2L)).thenReturn(Optional.of(to));
         when(transferRepository.save(any(Transfer.class)))
@@ -182,7 +194,7 @@ class TransferServiceTest {
                 new CreateTransferRequest(1L, 2L, new BigDecimal("10.00")), "transfer-4"));
 
         verify(accountRepository, never()).findById(2L);
-        verifyNoInteractions(transferRepository, outboxEventRepository, jsonMapper);
+        verifyNoInteractions(transferRepository, accountMovementRepository, outboxEventRepository, jsonMapper);
         assertEquals(0, new BigDecimal("100.00").compareTo(from.getBalance()));
     }
 
@@ -202,7 +214,7 @@ class TransferServiceTest {
 
         // Nada deve ser gravado quando a regra falha
         verify(transferRepository, never()).save(any(Transfer.class));
-        verifyNoInteractions(outboxEventRepository, jsonMapper);
+        verifyNoInteractions(accountMovementRepository, outboxEventRepository, jsonMapper);
     }
 
     @Test
@@ -211,7 +223,8 @@ class TransferServiceTest {
         assertThrows(InvalidTransferException.class, () -> transferService.transfer(
                 new CreateTransferRequest(1L, 1L, new BigDecimal("10.00")), "transfer-6"));
 
-        verifyNoInteractions(accountRepository, transferRepository, outboxEventRepository, jsonMapper);
+        verifyNoInteractions(accountRepository, transferRepository, accountMovementRepository,
+                outboxEventRepository, jsonMapper);
     }
 
     @Test
@@ -223,7 +236,7 @@ class TransferServiceTest {
                 new CreateTransferRequest(1L, 2L, new BigDecimal("10.00")), "transfer-7"));
 
         verify(transferRepository, never()).save(any(Transfer.class));
-        verifyNoInteractions(outboxEventRepository, jsonMapper);
+        verifyNoInteractions(accountMovementRepository, outboxEventRepository, jsonMapper);
     }
 
     @Test
@@ -238,7 +251,7 @@ class TransferServiceTest {
                 new CreateTransferRequest(1L, 2L, new BigDecimal("10.00")), "transfer-8"));
 
         verify(transferRepository, never()).save(any(Transfer.class));
-        verifyNoInteractions(outboxEventRepository, jsonMapper);
+        verifyNoInteractions(accountMovementRepository, outboxEventRepository, jsonMapper);
         // Origem nao pode ser debitada quando o destino nao existe
         assertEquals(0, new BigDecimal("100.00").compareTo(from.getBalance()));
     }

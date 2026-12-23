@@ -1,0 +1,593 @@
+:root {
+  --nexo-ink: #142340;
+  --nexo-blue: #1452cc;
+  --nexo-blue-dark: #1044ac;
+  --nexo-muted: #475569;
+  --nexo-border: #d8e1ee;
+  --nexo-bg: #f5f7fb;
+}
+
+html.login-pf,
+body {
+  min-height: 100%;
+  margin: 0;
+  background: #fff;
+  color: var(--nexo-ink);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.login-pf body {
+  background: #fff;
+}
+
+.login-pf-page {
+  min-height: 100vh;
+  padding: 0;
+}
+
+.nexo-login {
+  display: grid;
+  grid-template-columns: minmax(360px, 44%) minmax(0, 1fr);
+  min-height: 100vh;
+  background: #fff;
+}
+
+/* Painel esquerdo */
+.nexo-hero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(28px, 4vw, 56px) clamp(28px, 4vw, 56px);
+  color: #fff;
+  background:
+    repeating-radial-gradient(
+      ellipse at 100% 100%,
+      transparent 0 26px,
+      rgb(165 197 255 / 17%) 27px 28px,
+      transparent 29px 40px
+    ),
+    linear-gradient(150deg, #0a214d 0%, #10376f 55%, #17488f 100%);
+}
+
+.nexo-brand {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.nexo-logo-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--nexo-blue);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -.08em;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
+}
+
+.nexo-brand-name {
+  color: #fff;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -.05em;
+  line-height: 1;
+}
+
+.nexo-brand-dot {
+  color: #fff;
+}
+
+.nexo-hero-copy {
+  position: relative;
+  z-index: 1;
+  margin: auto 0;
+  padding: 48px 0;
+  max-width: 23rem;
+}
+
+.nexo-hero-eyebrow {
+  margin: 0 0 18px;
+  color: #a9c4f5;
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+
+.nexo-hero-title {
+  margin: 0 0 20px;
+  color: #fff;
+  font-size: clamp(2.4rem, 4.5vw, 3.5rem);
+  font-weight: 800;
+  letter-spacing: -.045em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+.nexo-hero-description {
+  margin: 0;
+  max-width: 22rem;
+  color: #c6d7f4;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+.nexo-hero-badge {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #b8ccf0;
+  font-size: .85rem;
+}
+
+/* Painel direito */
+.nexo-auth {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(28px, 5vw, 64px) clamp(24px, 5vw, 60px);
+  background: #fff;
+}
+
+.nexo-card,
+.login-pf-page .card-pf,
+.nexo-login .card-pf {
+  width: min(100%, 410px);
+  max-width: 410px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.nexo-card-header,
+.nexo-card .login-pf-header,
+.nexo-card .login-pf-page-header {
+  position: relative;
+  margin: 0 0 28px;
+  padding: 0;
+  text-align: left;
+}
+
+.nexo-card #kc-locale {
+  display: none;
+}
+
+#kc-page-title {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  color: var(--nexo-ink);
+  font-size: clamp(1.85rem, 2.8vw, 2.35rem);
+  font-weight: 800;
+  letter-spacing: -.04em;
+  line-height: 1.12;
+  text-align: left;
+}
+
+.nexo-form-eyebrow {
+  display: block;
+  margin-bottom: 12px;
+  color: #1b4b9c;
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+
+.nexo-form-title {
+  display: block;
+}
+
+.nexo-form-subtitle {
+  display: block;
+  margin-top: 10px;
+  color: var(--nexo-muted);
+  font-size: .95rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.5;
+}
+
+#kc-content,
+#kc-content-wrapper,
+#kc-form,
+#kc-form-wrapper {
+  margin: 0;
+  padding: 0;
+}
+
+.nexo-card form {
+  margin: 0;
+  padding: 0;
+}
+
+.nexo-card .form-group {
+  margin: 0 0 18px;
+  padding: 0;
+}
+
+.nexo-card .form-group > [class*="col-"] {
+  width: 100%;
+  padding: 0;
+  float: none;
+}
+
+.nexo-card .subtitle,
+.nexo-card .subtitle + [class*="col-"] {
+  width: 100%;
+  padding: 0;
+  float: none;
+  text-align: left;
+}
+
+.nexo-card .subtitle {
+  display: block;
+  margin: 0 0 10px;
+  color: var(--nexo-muted);
+  font-size: .82rem;
+}
+
+.nexo-card .subtitle .required {
+  color: #b42318;
+}
+
+.nexo-card .form-horizontal .control-label,
+.nexo-card .form-horizontal [class*="col-"] {
+  text-align: left;
+  float: none;
+  width: 100%;
+  padding: 0;
+}
+
+/* Cadastro: o asterisco de campo obrigatorio vem fora do <label> no template base. */
+.nexo-card #kc-register-form .form-group > div:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: .3rem;
+  margin-bottom: 7px;
+  color: #b42318;
+  font-size: .88rem;
+  font-weight: 700;
+}
+
+.nexo-card #kc-register-form .form-group > div:first-child label {
+  margin: 0;
+  color: var(--nexo-ink);
+}
+
+.nexo-card label,
+.nexo-card .pf-c-form__label,
+.nexo-card .control-label {
+  display: block;
+  margin: 0 0 7px;
+  padding: 0;
+  color: var(--nexo-ink);
+  font-size: .88rem;
+  font-weight: 700;
+}
+
+.nexo-card .pf-c-form-control,
+.nexo-card input[type="text"],
+.nexo-card input[type="email"],
+.nexo-card input[type="password"],
+.nexo-card select {
+  width: 100%;
+  min-height: 48px;
+  height: 48px;
+  padding: 10px 13px;
+  border: 1px solid #c9d3e2;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--nexo-ink);
+  font: inherit;
+  font-size: .95rem;
+  box-shadow: none;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.nexo-card .pf-c-form-control::placeholder,
+.nexo-card input::placeholder {
+  color: #94a3b8;
+  opacity: 1;
+}
+
+.nexo-card .pf-c-form-control:focus,
+.nexo-card input:focus,
+.nexo-card select:focus {
+  border-color: var(--nexo-blue);
+  box-shadow: 0 0 0 3px rgb(20 82 204 / 14%);
+  outline: none;
+}
+
+.nexo-card .pf-c-input-group {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+}
+
+.nexo-card .pf-c-input-group .pf-c-form-control {
+  flex: 1;
+  min-width: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.nexo-card .pf-c-input-group .pf-c-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  min-width: 48px;
+  height: 48px;
+  margin-left: -1px;
+  padding: 0;
+  border: 1px solid #c9d3e2;
+  border-radius: 0 8px 8px 0;
+  background: #fff;
+  color: var(--nexo-muted);
+}
+
+.nexo-card .pf-c-input-group .pf-c-button:hover {
+  background: var(--nexo-bg);
+  color: var(--nexo-ink);
+}
+
+.nexo-card .pf-c-input-group .pf-c-button i {
+  color: inherit;
+}
+
+.nexo-card #kc-login,
+.nexo-card input[type="submit"],
+.nexo-card button[type="submit"],
+.nexo-card .pf-c-button.pf-m-primary {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 4px;
+  padding: 11px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--nexo-blue);
+  color: #fff;
+  font-size: .95rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: none;
+  text-align: center;
+}
+
+.nexo-card #kc-login:hover,
+.nexo-card input[type="submit"]:hover,
+.nexo-card button[type="submit"]:hover,
+.nexo-card .pf-c-button.pf-m-primary:hover {
+  background: var(--nexo-blue-dark);
+}
+
+.nexo-card a {
+  color: var(--nexo-blue);
+}
+
+.login-pf-page :is(input, button, a, select):focus-visible {
+  outline: 2px solid var(--nexo-blue);
+  outline-offset: 3px;
+}
+
+.nexo-card #kc-form-options {
+  margin: 0 0 8px;
+  font-size: .85rem;
+}
+
+.nexo-card #kc-form-options:empty {
+  display: none;
+}
+
+.nexo-card .pf-c-alert,
+.nexo-card .alert-info,
+.nexo-card .alert-error,
+.nexo-card .alert-warning,
+.nexo-card .alert-success {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px solid #dbe5f5;
+  border-radius: 10px;
+  background: #f5f8ff;
+  color: var(--nexo-ink);
+  font-size: .88rem;
+}
+
+.nexo-card .pf-c-alert.pf-m-danger,
+.nexo-card .alert-error {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.nexo-card .pf-c-alert__icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: #1d5bbf;
+}
+
+.nexo-card .alert-error .pf-c-alert__icon,
+.nexo-card .pf-c-alert.pf-m-danger .pf-c-alert__icon {
+  color: #b42318;
+}
+
+.nexo-card .pf-c-alert__title,
+.nexo-card .kc-feedback-text {
+  color: inherit;
+  font-size: .88rem;
+}
+
+.nexo-card #input-error,
+.nexo-card .pf-c-form__helper-text,
+.nexo-card .kc-feedback-text {
+  margin-top: 6px;
+  color: #b42318;
+  font-size: .82rem;
+}
+
+.nexo-card [aria-invalid="true"] {
+  border-color: #b42318;
+}
+
+/* Caixa de demonstracao e link de cadastro */
+.nexo-demo-box {
+  margin-top: 22px;
+  padding: 14px 16px;
+  border: 1px solid var(--nexo-border);
+  border-radius: 12px;
+  background: #f8faff;
+}
+
+.nexo-demo-box strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--nexo-ink);
+  font-size: .86rem;
+  font-weight: 700;
+}
+
+.nexo-demo-box p {
+  margin: 0;
+  color: var(--nexo-muted);
+  font-size: .82rem;
+  line-height: 1.5;
+}
+
+#kc-info,
+.nexo-card .login-pf-signup {
+  margin: 18px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: center;
+}
+
+#kc-info-wrapper {
+  padding: 0;
+  background: transparent;
+}
+
+#kc-registration {
+  color: var(--nexo-muted);
+  font-size: .9rem;
+  text-align: center;
+}
+
+#kc-registration a {
+  color: var(--nexo-blue);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+#kc-registration a:hover {
+  text-decoration: underline;
+}
+
+/* Reautenticacao: usuario ja identificado */
+#kc-username {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--nexo-border);
+  border-radius: 10px;
+  background: #f8faff;
+}
+
+#kc-attempted-username {
+  margin: 0;
+  color: var(--nexo-ink);
+  font-size: .95rem;
+  font-weight: 700;
+}
+
+#reset-login {
+  display: inline-flex;
+  align-items: center;
+  color: var(--nexo-blue);
+  text-decoration: none;
+}
+
+#reset-login .kc-tooltip-text {
+  display: none;
+}
+
+.nexo-card .checkbox label,
+.nexo-card .pf-c-check__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: .86rem;
+  font-weight: 500;
+}
+
+/* Telas de cadastro e outras paginas de autenticacao */
+.nexo-card #kc-register-form .form-group {
+  margin-bottom: 14px;
+}
+
+.nexo-card #kc-register-form .pf-c-form__helper-text {
+  color: var(--nexo-muted);
+}
+
+.nexo-card select {
+  padding-right: 32px;
+}
+
+@media (max-width: 960px) {
+  .nexo-login {
+    grid-template-columns: 1fr;
+  }
+
+  .nexo-hero {
+    min-height: auto;
+    padding: 24px 24px 28px;
+  }
+
+  .nexo-hero-copy {
+    margin: 28px 0 22px;
+    padding: 0;
+    max-width: 32rem;
+  }
+
+  .nexo-hero-title {
+    font-size: clamp(1.9rem, 7vw, 2.5rem);
+  }
+
+  .nexo-hero-description {
+    max-width: none;
+  }
+
+  .nexo-auth {
+    align-items: flex-start;
+    padding: 32px 24px 40px;
+  }
+
+  .nexo-card {
+    width: min(100%, 420px);
+    margin: 0 auto;
+  }
+}

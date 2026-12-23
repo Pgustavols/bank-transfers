@@ -3,6 +3,7 @@ package com.minibanco.account.api;
 import com.minibanco.account.api.dto.AccountDirectoryEntry;
 import com.minibanco.account.api.dto.AccountResponse;
 import com.minibanco.account.api.dto.DepositRequest;
+import com.minibanco.account.api.dto.MovementResponse;
 import com.minibanco.account.api.dto.WithdrawRequest;
 import com.minibanco.account.service.AccountService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -109,6 +110,20 @@ public class AccountController {
     @GetMapping("/directory")
     public List<AccountDirectoryEntry> directory() {
         return accountService.directory();
+    }
+
+    @Operation(summary = "Movimentacoes recentes da conta",
+            description = "Ultimos depositos, saques e transferencias da conta, "
+                    + "mais recentes primeiro. Apenas o dono da conta pode consultar.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Movimentacoes da conta"),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido"),
+            @ApiResponse(responseCode = "403", description = "Conta de outra pessoa"),
+            @ApiResponse(responseCode = "404", description = "Conta inexistente")
+    })
+    @GetMapping("/{id}/movements")
+    public List<MovementResponse> movements(@PathVariable Long id) {
+        return accountService.movements(id);
     }
 
     @Operation(summary = "Busca uma conta pelo id")
