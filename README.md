@@ -61,6 +61,7 @@ os trade-offs estão registrados nos [ADRs](docs/adr/README.md).
 |---|---|
 | Backend | Java 21, Spring Boot 4.2 (Web, Data JPA, Validation, Actuator, Security OAuth2 Resource Server), Maven Wrapper |
 | Banco | SQL Server 2022 + Flyway (`ddl-auto=validate`) |
+| Cache | Caffeine (cache local de contas/saldo na JVM do `account-service`) |
 | Mensageria | Kafka 4.4 em modo KRaft |
 | Autenticação | Keycloak 26.4 (realm `minibanco`) |
 | Documentação da API | springdoc-openapi (Swagger UI) |
@@ -81,6 +82,9 @@ os trade-offs estão registrados nos [ADRs](docs/adr/README.md).
   que movimentam dinheiro.
 - **Autorização por dono:** operar ou consultar a conta de outra pessoa
   devolve `403`.
+- **Cache local de saldo (Caffeine):** `POST /accounts/me` e `GET /accounts/{id}`
+  leem o saldo do cache na JVM; depósito, saque e transferência invalidam as
+  contas afetadas depois do commit (ADR 0014).
 - **Movimentações recentes:** `GET /accounts/{id}/movements` lista as 10
   últimas entradas e saídas da conta.
 - **Diretório de destinos:** `GET /accounts/directory` lista apenas `id` e
@@ -124,6 +128,7 @@ Variáveis usadas:
 | `KAFKA_BOOTSTRAP_SERVERS` | não | padrão `localhost:9092` |
 | `KEYCLOAK_ISSUER_URI`, `KEYCLOAK_JWK_SET_URI`, `KEYCLOAK_TOKEN_URI` | não | padrões apontam para `http://localhost:8082/realms/minibanco`; no Compose/K8s o JWK set usa o DNS interno |
 | `CORS_ALLOWED_ORIGINS` | não | padrão `http://localhost:4200`; nunca use `*` |
+| `ACCOUNT_CACHE_MAX_SIZE`, `ACCOUNT_CACHE_TTL_SECONDS` | não | cache local Caffeine do `account-service`: padrões `1000` contas e `60` segundos |
 
 ### 2. Aplicação completa no Docker Compose
 
@@ -222,7 +227,9 @@ Os testes cobrem, com banco real quando necessário: regras de negócio
 (unitários com Mockito), concorrência (duas transferências simultâneas → uma
 concluída, um `409`, saldo íntegro), idempotência (repetição e requisições
 simultâneas), segurança (sem token → `401`; conta de outrem → `403`), fluxo
-Kafka/outbox/notificação, retry/DLT e isolamento das notificações por usuário.
+Kafka/outbox/notificação, retry/DLT, isolamento das notificações por usuário e
+cache de saldo (acerto, `403` no acerto e invalidação em depósito, saque e
+transferência).
 
 ## API
 
@@ -359,6 +366,8 @@ por arquivo, com contexto, decisão e trade-offs:
 - **Produto:** conta única self-service e diretório de destinos (ADR 0011),
   tema Nexo e shell Angular (ADR 0012), notificações filtradas pelo dono e
   histórico de movimentações (ADR 0013).
+- **Desempenho:** cache local de saldo com Caffeine e invalidação nas escritas
+  (ADR 0014).
 - **Infra:** imagens multi-stage e Compose (ADR 0008), Kubernetes local com
   sondas do Actuator (ADR 0009).
 
@@ -430,7 +439,11 @@ notificações em que o `sub` autenticado é dono da conta de origem ou de desti
   módulos.
 - **Idempotência do consumidor:** a garantia depende do índice único
   `UNIQUE (transfer_id)` e do retry; não há limpeza das chaves processadas.
-- **Cache de saldo:** ficou como item opcional do roadmap (Caffeine) e não foi
-  implementado para manter o foco em consistência e concorrência.
+- **Cache local por instância:** o saldo fica em cache Caffeine na JVM do
+  `account-service` por até 60 segundos e é invalidado nas escritas (ADR 0014),
+  mas cada réplica teria sua própria cópia; com escala horizontal seria preciso
+  um cache distribuído (Redis) ou invalidação entre instâncias. Além disso, um
+  caminho novo de escrita que esqueça de invalidar serviria saldo defasado até
+  o TTL expirar.
 - **GIF do fluxo:** a demonstração visual do fluxo no README ainda está
   pendente.
