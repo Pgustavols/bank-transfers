@@ -3,6 +3,7 @@ package com.minibanco.account.service;
 import com.minibanco.account.api.dto.AccountDirectoryEntry;
 import com.minibanco.account.api.dto.AccountResponse;
 import com.minibanco.account.api.dto.MovementResponse;
+import com.minibanco.account.cache.AccountCache;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.domain.AccountMovement;
 import com.minibanco.account.exception.AccountForbiddenException;
@@ -13,9 +14,12 @@ import com.minibanco.account.security.CurrentUser;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Regras de negocio de conta.
@@ -30,15 +34,18 @@ public class AccountService {
     private final AccountMovementRepository accountMovementRepository;
     private final CurrentUser currentUser;
     private final IdempotencyService idempotencyService;
+    private final AccountCache accountCache;
 
     public AccountService(AccountRepository accountRepository,
                           AccountMovementRepository accountMovementRepository,
                           CurrentUser currentUser,
-                          IdempotencyService idempotencyService) {
+                          IdempotencyService idempotencyService,
+                          AccountCache accountCache) {
         this.accountRepository = accountRepository;
         this.accountMovementRepository = accountMovementRepository;
         this.currentUser = currentUser;
         this.idempotencyService = idempotencyService;
+        this.accountCache = accountCache;
     }
 
     /**
@@ -53,10 +60,18 @@ public class AccountService {
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public AccountResponse openForCurrentUser() {
         String subject = currentUser.subject();
-        return accountRepository.findFirstByOwnerSubjectOrderByIdAsc(subject)
+        Optional<AccountResponse> cached = accountCache.findByOwner(subject);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+        long stamp = accountCache.readStamp();
+        AccountResponse response = accountRepository.findFirstByOwnerSubjectOrderByIdAsc(subject)
                 .map(AccountResponse::from)
                 .orElseGet(() -> AccountResponse.from(
                         accountRepository.save(new Account(currentUser.displayName(), subject))));
+        // So guarda depois do commit: se a transacao falhar, nao fica conta fantasma no cache.
+        cacheAfterCommit(response, stamp);
+        return response;
     }
 
     public AccountResponse deposit(Long id, BigDecimal amount, String idempotencyKey) {
@@ -64,25 +79,33 @@ public class AccountService {
         // com a mesma chave e conflito, nao repeticao.
         String fingerprint = "POST /accounts/" + id + "/deposits|amount="
                 + canonicalAmount(amount);
-        return idempotencyService.execute(idempotencyKey, fingerprint, AccountResponse.class, () -> {
-            Account account = findOwnedAccount(id);
-            // Entidade gerenciada: o Hibernate detecta a mudanca de saldo no commit.
-            account.credit(amount);
-            accountMovementRepository.save(AccountMovement.deposit(account.getId(), amount));
-            return AccountResponse.from(account);
-        });
+        AccountResponse response = idempotencyService.execute(idempotencyKey, fingerprint,
+                AccountResponse.class, () -> {
+                    Account account = findOwnedAccount(id);
+                    // Entidade gerenciada: o Hibernate detecta a mudanca de saldo no commit.
+                    account.credit(amount);
+                    accountMovementRepository.save(AccountMovement.deposit(account.getId(), amount));
+                    return AccountResponse.from(account);
+                });
+        // execute() so retorna depois do commit; invalida para a proxima leitura vir do banco.
+        // Atualizar o cache aqui poderia sobrescrever uma escrita concorrente mais nova.
+        accountCache.evict(id);
+        return response;
     }
 
     public AccountResponse withdraw(Long id, BigDecimal amount, String idempotencyKey) {
         String fingerprint = "POST /accounts/" + id + "/withdrawals|amount="
                 + canonicalAmount(amount);
-        return idempotencyService.execute(idempotencyKey, fingerprint, AccountResponse.class, () -> {
-            Account account = findOwnedAccount(id);
-            // debit() recusa saldo insuficiente com 422 antes de gravar.
-            account.debit(amount);
-            accountMovementRepository.save(AccountMovement.withdrawal(account.getId(), amount));
-            return AccountResponse.from(account);
-        });
+        AccountResponse response = idempotencyService.execute(idempotencyKey, fingerprint,
+                AccountResponse.class, () -> {
+                    Account account = findOwnedAccount(id);
+                    // debit() recusa saldo insuficiente com 422 antes de gravar.
+                    account.debit(amount);
+                    accountMovementRepository.save(AccountMovement.withdrawal(account.getId(), amount));
+                    return AccountResponse.from(account);
+                });
+        accountCache.evict(id);
+        return response;
     }
 
     /**
@@ -112,7 +135,33 @@ public class AccountService {
 
     @Transactional(readOnly = true)
     public AccountResponse findById(Long id) {
-        return AccountResponse.from(findOwnedAccount(id));
+        Optional<AccountResponse> cached = accountCache.findById(id);
+        if (cached.isPresent()) {
+            AccountResponse response = cached.get();
+            // O cache guarda a resposta completa: a autorizacao continua sendo
+            // verificada pelo ownerSubject antes de devolver qualquer dado.
+            if (!response.ownerSubject().equals(currentUser.subject())) {
+                throw new AccountForbiddenException(id);
+            }
+            return response;
+        }
+        long stamp = accountCache.readStamp();
+        AccountResponse response = AccountResponse.from(findOwnedAccount(id));
+        accountCache.putIfFresh(response, stamp);
+        return response;
+    }
+
+    private void cacheAfterCommit(AccountResponse response, long stamp) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    accountCache.putIfFresh(response, stamp);
+                }
+            });
+        } else {
+            accountCache.putIfFresh(response, stamp);
+        }
     }
 
     /**

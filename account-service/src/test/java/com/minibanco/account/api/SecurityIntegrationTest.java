@@ -1,5 +1,6 @@
 package com.minibanco.account.api;
 
+import com.minibanco.account.cache.AccountCache;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
@@ -70,21 +71,25 @@ class SecurityIntegrationTest {
     private final AccountMovementRepository accountMovementRepository;
     private final TransferRepository transferRepository;
     private final JsonMapper jsonMapper;
+    private final AccountCache accountCache;
 
     SecurityIntegrationTest(MockMvc mockMvc,
                             AccountRepository accountRepository,
                             AccountMovementRepository accountMovementRepository,
                             TransferRepository transferRepository,
-                            JsonMapper jsonMapper) {
+                            JsonMapper jsonMapper,
+                            AccountCache accountCache) {
         this.mockMvc = mockMvc;
         this.accountRepository = accountRepository;
         this.accountMovementRepository = accountMovementRepository;
         this.transferRepository = transferRepository;
         this.jsonMapper = jsonMapper;
+        this.accountCache = accountCache;
     }
 
     @BeforeEach
     void cleanDatabase() {
+        accountCache.clear();
         accountMovementRepository.deleteAll();
         transferRepository.deleteAll();
         accountRepository.deleteAll();

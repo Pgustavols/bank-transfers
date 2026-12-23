@@ -111,6 +111,7 @@ npm run build
 - **CORS:** liberar apenas a origem do frontend (`http://localhost:4200` em desenvolvimento), nunca `*`.
 - **Autorização (Etapa 9):** a conta tem `owner_subject` (claim `sub` do token JWT). Operar a conta de outra pessoa retorna 403.
 - **Conta única (Etapa 17):** cada usuário tem uma conta, criada no primeiro acesso por `POST /accounts/me` com o titular vindo do token (`name`). Não existe endpoint para criar outra conta. Saque em `POST /accounts/{id}/withdrawals` (com `Idempotency-Key`); o diretório de destinos (`GET /accounts/directory`) expõe apenas `id` e `holderName` de outros usuários.
+- **Cache (Etapa 16):** cache local Caffeine de `AccountResponse` por id e dono em `AccountCache`, com TTL curto e geração contra leitura velha. Toda escrita que altera saldo (depósito, saque, transferência) chama `accountCache.evict(id)` depois do commit; leitura em cache ainda valida o dono contra o token (ADR 0014).
 
 ## Testes
 
@@ -161,7 +162,7 @@ Ordem deliberada:
 
 **Opcional (se sobrar tempo)**
 
-- [ ] 16. Cache no saldo
+- [x] 16. Cache no saldo
 
 ## Decisões de arquitetura (ADRs)
 
