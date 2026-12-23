@@ -153,14 +153,23 @@ Serviços e portas (presas a `127.0.0.1`):
 
 O frontend roda fora do Compose, com `npm start`. Para o cadastro/login, use o
 realm `minibanco`; o tema de login Nexo é montado de `keycloak/themes/nexo`.
-Se o container do Keycloak já existia antes de mudanças de tema/realm, recrie-o:
+Os usuários do Keycloak ficam no volume `keycloak-data` e sobrevivem a
+recriações do container e a `docker compose down` sem `-v`. Se o container já
+existia antes de mudanças de tema/realm ou da criação do volume, recrie-o uma
+vez:
 
 ```bash
 docker compose up -d --force-recreate keycloak
 ```
 
+Esse primeiro start com o volume ainda começa vazio: se você vinha de um
+container sem volume, os usuários anteriores já se perderam e é preciso
+cadastrar de novo. Depois que o volume existe, mudanças futuras no JSON do
+realm não são reaplicadas pelo `--import-realm` (ele ignora realm existente);
+para resetar realm e usuários, remova o volume com `docker compose down -v`.
+
 Para parar tudo: `docker compose down` (adicione `-v` se quiser apagar também
-o volume do SQL Server).
+os volumes do SQL Server e do Keycloak, incluindo usuários).
 
 ### 3. Desenvolvimento local (sem containers para os apps Java)
 
@@ -404,7 +413,9 @@ versionado não tem usuários, mas o **registro está habilitado**: na tela do
 Keycloak, use o link **Cadastre-se** para criar o seu. Se o container do
 Keycloak já existia antes destas mudanças, recrie-o para montar o tema e
 importar o realm novo:
-`docker compose up -d --force-recreate keycloak`.
+`docker compose up -d --force-recreate keycloak` (os usuários já cadastrados
+ficam no volume `keycloak-data`; se o container antigo não usava volume, será
+preciso cadastrar novamente uma vez).
 
 No primeiro acesso, o backend cria automaticamente a **conta única** do
 usuário com o nome do token (ver `docs/adr/0011-self-service-single-account.md`).

@@ -96,6 +96,10 @@ services:
     ports:
       - "127.0.0.1:8082:8080"
     volumes:
+      # Banco H2 do Keycloak (usuarios, sessoes e realm): persiste entre
+      # recriacoes do container e docker compose down sem -v. So e apagado
+      # com down -v (ou removendo o volume de proposito).
+      - keycloak-data:/opt/keycloak/data
       - ./keycloak/minibanco-realm.json:/opt/keycloak/data/import/minibanco-realm.json
       # Tema de login da Nexo (parent=keycloak + CSS proprio), somente leitura.
       - ./keycloak/themes/nexo:/opt/keycloak/themes/nexo:ro
@@ -182,3 +186,4 @@ services:
 
 volumes:
   sqlserver-data:
+  keycloak-data:
