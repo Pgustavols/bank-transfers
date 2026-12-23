@@ -131,10 +131,10 @@ curl -X POST http://localhost:8080/transfers \
 # diretório de destinos visto pelo usuário A (só id + titular)
 curl http://localhost:8080/accounts/directory -H "Authorization: Bearer $TOKEN_A"
 
-curl http://localhost:8081/notifications
+curl http://localhost:8081/notifications -H "Authorization: Bearer $TOKEN_A"
 ```
 
-Sem token, `GET http://localhost:8080/accounts` devolve `401`.
+Sem token, `GET http://localhost:8080/accounts` e `GET http://localhost:8081/notifications` devolvem `401`.
 
 ## 9. Encerrar
 
