@@ -3,6 +3,7 @@ package com.minibanco.account.service;
 import com.minibanco.account.api.dto.AccountDirectoryEntry;
 import com.minibanco.account.api.dto.AccountResponse;
 import com.minibanco.account.api.dto.MovementResponse;
+import com.minibanco.account.cache.AccountCache;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.domain.AccountMovement;
 import com.minibanco.account.exception.AccountForbiddenException;
@@ -18,17 +19,20 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -47,6 +51,9 @@ class AccountServiceTest {
 
     @Mock
     private IdempotencyService idempotencyService;
+
+    @Mock
+    private AccountCache accountCache;
 
     @InjectMocks
     private AccountService accountService;
@@ -107,6 +114,7 @@ class AccountServiceTest {
         assertEquals(0, new BigDecimal("100.00").compareTo(account.getBalance()));
         assertEquals(0, new BigDecimal("100.00").compareTo(response.balance()));
         verify(accountMovementRepository).save(any(AccountMovement.class));
+        verify(accountCache).evict(1L);
     }
 
     @Test
@@ -157,6 +165,7 @@ class AccountServiceTest {
         assertEquals(0, new BigDecimal("70.00").compareTo(account.getBalance()));
         assertEquals(0, new BigDecimal("70.00").compareTo(response.balance()));
         verify(accountMovementRepository).save(any(AccountMovement.class));
+        verify(accountCache).evict(1L);
     }
 
     @Test
@@ -212,5 +221,58 @@ class AccountServiceTest {
         assertThrows(AccountForbiddenException.class, () -> accountService.movements(1L));
         verify(accountMovementRepository, never())
                 .findTop10ByAccountIdOrderByCreatedAtDescIdDesc(any());
+    }
+
+    @Test
+    void shouldReturnCachedAccountWhenOpeningForOwnerWithoutQueryingDatabase() {
+        AccountResponse cached = new AccountResponse(1L, "Paulo Gustavo", OWNER,
+                new BigDecimal("50.00"), Instant.parse("2026-01-01T00:00:00Z"));
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountCache.findByOwner(OWNER)).thenReturn(Optional.of(cached));
+
+        AccountResponse response = accountService.openForCurrentUser();
+
+        assertSame(cached, response);
+        verifyNoInteractions(accountRepository);
+    }
+
+    @Test
+    void shouldReturnCachedAccountFromFindByIdWhenOwnerMatches() {
+        AccountResponse cached = new AccountResponse(1L, "Paulo Gustavo", OWNER,
+                new BigDecimal("50.00"), Instant.parse("2026-01-01T00:00:00Z"));
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountCache.findById(1L)).thenReturn(Optional.of(cached));
+
+        AccountResponse response = accountService.findById(1L);
+
+        assertSame(cached, response);
+        verifyNoInteractions(accountRepository);
+    }
+
+    @Test
+    void shouldRejectCachedAccountOfSomeoneElse() {
+        AccountResponse cached = new AccountResponse(1L, "Maria Silva", "user-2",
+                new BigDecimal("50.00"), Instant.parse("2026-01-01T00:00:00Z"));
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountCache.findById(1L)).thenReturn(Optional.of(cached));
+
+        assertThrows(AccountForbiddenException.class, () -> accountService.findById(1L));
+        verifyNoInteractions(accountRepository);
+    }
+
+    @Test
+    void shouldCacheAccountLoadedFromDatabase() {
+        Account account = new Account("Paulo Gustavo", OWNER);
+        org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
+        account.credit(new BigDecimal("20.00"));
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountCache.findById(1L)).thenReturn(Optional.empty());
+        when(accountCache.readStamp()).thenReturn(7L);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+
+        AccountResponse response = accountService.findById(1L);
+
+        assertEquals(0, new BigDecimal("20.00").compareTo(response.balance()));
+        verify(accountCache).putIfFresh(response, 7L);
     }
 }

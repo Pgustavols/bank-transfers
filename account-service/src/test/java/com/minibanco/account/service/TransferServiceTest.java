@@ -2,6 +2,7 @@ package com.minibanco.account.service;
 
 import com.minibanco.account.api.dto.CreateTransferRequest;
 import com.minibanco.account.api.dto.TransferResponse;
+import com.minibanco.account.cache.AccountCache;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.domain.AccountMovement;
 import com.minibanco.account.domain.OutboxEvent;
@@ -65,6 +66,9 @@ class TransferServiceTest {
     @Mock
     private IdempotencyService idempotencyService;
 
+    @Mock
+    private AccountCache accountCache;
+
     @InjectMocks
     private TransferService transferService;
 
@@ -115,6 +119,8 @@ class TransferServiceTest {
         assertEquals(0, new BigDecimal("30.00").compareTo(to.getBalance()));
         assertEquals(0, new BigDecimal("30.00").compareTo(response.amount()));
         verify(transferRepository).save(any(Transfer.class));
+        verify(accountCache).evict(1L);
+        verify(accountCache).evict(2L);
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.minibanco.account.service;
 
 import com.minibanco.account.api.dto.CreateTransferRequest;
 import com.minibanco.account.api.dto.TransferResponse;
+import com.minibanco.account.cache.AccountCache;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.domain.AccountMovement;
 import com.minibanco.account.domain.OutboxEvent;
@@ -34,6 +35,7 @@ public class TransferService {
     private final JsonMapper jsonMapper;
     private final CurrentUser currentUser;
     private final IdempotencyService idempotencyService;
+    private final AccountCache accountCache;
 
     public TransferService(AccountRepository accountRepository,
                            AccountMovementRepository accountMovementRepository,
@@ -41,7 +43,8 @@ public class TransferService {
                            OutboxEventRepository outboxEventRepository,
                            JsonMapper jsonMapper,
                            CurrentUser currentUser,
-                           IdempotencyService idempotencyService) {
+                           IdempotencyService idempotencyService,
+                           AccountCache accountCache) {
         this.accountRepository = accountRepository;
         this.accountMovementRepository = accountMovementRepository;
         this.transferRepository = transferRepository;
@@ -49,13 +52,15 @@ public class TransferService {
         this.jsonMapper = jsonMapper;
         this.currentUser = currentUser;
         this.idempotencyService = idempotencyService;
+        this.accountCache = accountCache;
     }
 
     public TransferResponse transfer(CreateTransferRequest request, String idempotencyKey) {
         String fingerprint = "POST /transfers|fromAccountId=" + request.fromAccountId()
                 + "|toAccountId=" + request.toAccountId()
                 + "|amount=" + AccountService.canonicalAmount(request.amount());
-        return idempotencyService.execute(idempotencyKey, fingerprint, TransferResponse.class, () -> {
+        TransferResponse response = idempotencyService.execute(idempotencyKey, fingerprint,
+                TransferResponse.class, () -> {
             if (request.fromAccountId().equals(request.toAccountId())) {
                 throw new InvalidTransferException("fromAccountId and toAccountId must be different");
             }
@@ -89,6 +94,10 @@ public class TransferService {
                     serialize(TransferCompletedEvent.from(transfer, from, to))));
             return TransferResponse.from(transfer);
         });
+        // execute() so retorna depois do commit: as duas contas mudaram de saldo.
+        accountCache.evict(request.fromAccountId());
+        accountCache.evict(request.toAccountId());
+        return response;
     }
 
     private String serialize(TransferCompletedEvent event) {
