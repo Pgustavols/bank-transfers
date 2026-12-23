@@ -155,7 +155,7 @@ Ordem deliberada:
 - [x] 11. Outbox + consumer idempotente, depois retry com backoff e DLQ
 - [x] 12. Dockerfiles (multi-stage, usuário não-root, healthcheck) e aplicação completa no Docker Compose
 - [x] 13. Deploy no Kubernetes local (liveness/readiness com o Actuator)
-- [ ] 14. README (diagrama de arquitetura, tabela de erros, como rodar) + ADRs curtos + seção "o que eu faria diferente"
+- [x] 14. README (diagrama de arquitetura, tabela de erros, como rodar) + ADRs curtos + seção "o que eu faria diferente"
 - [x] 15. Frontend Angular mínimo: login pelo Keycloak, contas, depósito e transferência (mostrando os erros `ProblemDetail` da API) e lista de notificações. Exige CORS no Spring e `GET /notifications` no notification-service. Depois, atualizar o README com um GIF
 - [x] 17. Cadastro self-service no Keycloak, conta única automática, saque e diretório de destinos (pós-Etapa 15)
 
