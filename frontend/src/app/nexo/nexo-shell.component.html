@@ -228,7 +228,8 @@
                   <div class="money-input">
                     <span>R$</span>
                     <input id="cash-amount" formControlName="amount" inputmode="decimal"
-                           placeholder="0,00" (input)="validationError = ''">
+                           placeholder="0,00"
+                           (input)="onAmountInput(cashForm.controls.amount, $event); validationError = ''">
                   </div>
                   @if (validationError) {
                     <p class="field-error" role="alert">{{ validationError }}</p>
@@ -363,7 +364,8 @@
                     <div class="money-input">
                       <span>R$</span>
                       <input id="transfer-amount" formControlName="amount" inputmode="decimal"
-                             placeholder="0,00" (input)="validationError = ''">
+                             placeholder="0,00"
+                             (input)="onAmountInput(transferForm.controls.amount, $event); validationError = ''">
                     </div>
                     @if (validationError) {
                       <p class="field-error" role="alert">{{ validationError }}</p>
