@@ -46,7 +46,7 @@ spec:
               command:
                 - /bin/bash
                 - -c
-                - /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "SELECT 1"
+                - SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -Q "SELECT 1"
             initialDelaySeconds: 15
             periodSeconds: 10
             failureThreshold: 12
