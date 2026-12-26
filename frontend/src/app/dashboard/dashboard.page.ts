@@ -148,6 +148,9 @@ export class DashboardPage implements OnInit {
     });
   }
 
+  private pendingCashKey: { signature: string; key: string } | null = null;
+  private pendingTransferKey: { signature: string; key: string } | null = null;
+
   protected onCash(event: { action: CashAction; amount: string }): void {
     const acc = this.account();
     if (!acc || this.pending()) return;
@@ -156,13 +159,20 @@ export class DashboardPage implements OnInit {
     this.apiError.set('');
     this.operationStatus.set('');
 
+    const signature = `${acc.id}:${event.action}:${event.amount}`;
+    if (this.pendingCashKey?.signature !== signature) {
+      this.pendingCashKey = { signature, key: crypto.randomUUID() };
+    }
+    const idempotencyKey = this.pendingCashKey.key;
+
     const amount = Number(event.amount);
     const request = event.action === 'deposit'
-      ? this.accountsService.deposit(acc.id, amount)
-      : this.accountsService.withdraw(acc.id, amount);
+      ? this.accountsService.deposit(acc.id, amount, idempotencyKey)
+      : this.accountsService.withdraw(acc.id, amount, idempotencyKey);
 
     request.subscribe({
       next: (account) => {
+        this.pendingCashKey = null;
         this.account.set(account);
         this.pending.set(false);
         this.operationStatus.set(event.action === 'deposit' ? 'Depósito realizado.' : 'Saque realizado.');
@@ -185,8 +195,15 @@ export class DashboardPage implements OnInit {
     this.apiError.set('');
     this.operationStatus.set('');
 
-    this.transfersService.transfer(acc.id, event.recipientId, Number(event.amount)).subscribe({
+    const signature = `${acc.id}:${event.recipientId}:${event.amount}`;
+    if (this.pendingTransferKey?.signature !== signature) {
+      this.pendingTransferKey = { signature, key: crypto.randomUUID() };
+    }
+    const idempotencyKey = this.pendingTransferKey.key;
+
+    this.transfersService.transfer(acc.id, event.recipientId, Number(event.amount), idempotencyKey).subscribe({
       next: () => {
+        this.pendingTransferKey = null;
         this.pending.set(false);
         this.operationStatus.set('Transferência realizada.');
         // So sai da revisao depois que o back-end confirmou.
@@ -213,8 +230,13 @@ export class DashboardPage implements OnInit {
   }
 }
 
+function formatDateTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : dateTime.format(date);
+}
+
 function toMovement(movement: AccountMovement): NexoMovement {
-  const when = dateTime.format(new Date(movement.createdAt));
+  const when = formatDateTime(movement.createdAt);
   const counterparty = movement.counterpartyName
     ? movement.counterpartyName
     : movement.counterpartyAccountId !== null
@@ -258,7 +280,7 @@ function toMovement(movement: AccountMovement): NexoMovement {
 }
 
 function toNotice(notification: Notification, accountId: number): NexoNotice {
-  const when = dateTime.format(new Date(notification.occurredAt));
+  const when = formatDateTime(notification.occurredAt);
   const amount = currency.format(notification.amount);
   const incoming = notification.toAccountId === accountId;
 

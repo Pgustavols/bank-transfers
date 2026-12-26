@@ -27,17 +27,17 @@ export class AccountsService {
     return this.http.get<AccountMovement[]>(`${this.baseUrl}/${id}/movements`);
   }
 
-  deposit(id: number, amount: number): Observable<Account> {
+  deposit(id: number, amount: number, idempotencyKey: string = crypto.randomUUID()): Observable<Account> {
     // Idempotency-Key unica por operacao: se a requisicao for repetida, a API
     // devolve o resultado original em vez de depositar duas vezes.
     return this.http.post<Account>(`${this.baseUrl}/${id}/deposits`, { amount }, {
-      headers: { 'Idempotency-Key': crypto.randomUUID() },
+      headers: { 'Idempotency-Key': idempotencyKey },
     });
   }
 
-  withdraw(id: number, amount: number): Observable<Account> {
+  withdraw(id: number, amount: number, idempotencyKey: string = crypto.randomUUID()): Observable<Account> {
     return this.http.post<Account>(`${this.baseUrl}/${id}/withdrawals`, { amount }, {
-      headers: { 'Idempotency-Key': crypto.randomUUID() },
+      headers: { 'Idempotency-Key': idempotencyKey },
     });
   }
 }
