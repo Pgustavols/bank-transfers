@@ -1,5 +1,6 @@
 package com.minibanco.account.security;
 
+import com.minibanco.account.domain.Account;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -22,11 +23,19 @@ public class JwtCurrentUser implements CurrentUser {
     /**
      * O Keycloak envia o nome completo no claim {@code name}. Se ele nao vier
      * (token sem o scope profile), tenta given/family name e, por fim, o
-     * username — nunca deixa o titular vazio.
+     * username — nunca deixa o titular vazio nem acima do limite da coluna.
      */
     @Override
     public String displayName() {
         Authentication authentication = authenticated();
+        String resolved = resolveDisplayName(authentication);
+        if (resolved.length() > Account.MAX_HOLDER_NAME_LENGTH) {
+            return resolved.substring(0, Account.MAX_HOLDER_NAME_LENGTH);
+        }
+        return resolved;
+    }
+
+    private static String resolveDisplayName(Authentication authentication) {
         if (authentication instanceof JwtAuthenticationToken jwtAuthentication) {
             String name = claim(jwtAuthentication, "name");
             if (name != null) {

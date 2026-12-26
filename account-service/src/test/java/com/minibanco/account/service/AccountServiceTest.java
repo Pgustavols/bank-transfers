@@ -184,7 +184,7 @@ class AccountServiceTest {
     @Test
     void shouldListOtherAccountsInDirectoryWithoutOwnAccount() {
         when(currentUser.subject()).thenReturn(OWNER);
-        when(accountRepository.findByOwnerSubjectNotOrderByHolderNameAsc(OWNER))
+        when(accountRepository.findDirectoryAccounts(OWNER))
                 .thenReturn(List.of(new Account("Maria Silva", "user-2")));
 
         List<AccountDirectoryEntry> directory = accountService.directory();

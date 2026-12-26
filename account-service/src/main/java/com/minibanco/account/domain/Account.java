@@ -51,15 +51,25 @@ public class Account {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    public static final int MAX_HOLDER_NAME_LENGTH = 100;
+
     /** Construtor exigido pelo JPA. */
     protected Account() {
     }
 
     public Account(String holderName, String ownerSubject) {
+        if (holderName == null || holderName.isBlank()) {
+            throw new IllegalArgumentException("holderName is required");
+        }
+        String normalizedHolderName = holderName.trim();
+        if (normalizedHolderName.length() > MAX_HOLDER_NAME_LENGTH) {
+            throw new IllegalArgumentException(
+                    "holderName must be at most " + MAX_HOLDER_NAME_LENGTH + " characters");
+        }
         if (ownerSubject == null || ownerSubject.isBlank()) {
             throw new IllegalArgumentException("ownerSubject is required");
         }
-        this.holderName = holderName;
+        this.holderName = normalizedHolderName;
         this.ownerSubject = ownerSubject;
         // Escala 2 fixa: dinheiro sempre com dois centavos (0.00, nao 0)
         this.balance = BigDecimal.ZERO.setScale(2);
