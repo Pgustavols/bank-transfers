@@ -46,23 +46,30 @@ public class OutboxPublisher {
     public void publishPending() {
         List<OutboxEvent> pending = outboxEventRepository.findTop50ByPublishedAtIsNullOrderByIdAsc();
         for (OutboxEvent event : pending) {
-            publish(event);
+            if (!publish(event)) {
+                // Evita bloquear 50 x timeout sequenciais quando o broker esta indisponivel
+                // e preserva a ordem de entrega dos eventos pendentes.
+                break;
+            }
         }
     }
 
-    private void publish(OutboxEvent event) {
+    private boolean publish(OutboxEvent event) {
         try {
             kafkaTemplate.send(event.getEventType(), String.valueOf(event.getAggregateId()), event.getPayload())
                     .get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             event.markPublished(Instant.now());
             outboxEventRepository.save(event);
             log.info("Outbox event {} published to {}", event.getId(), event.getEventType());
+            return true;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             log.error("Interrupted while publishing outbox event {}", event.getId(), ex);
+            return false;
         } catch (Exception ex) {
             // Fica pendente de proposito: a proxima rodada tenta de novo.
             log.error("Failed to publish outbox event {}; will retry", event.getId(), ex);
+            return false;
         }
     }
 }

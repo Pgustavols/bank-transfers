@@ -114,7 +114,7 @@ public class AccountService {
      */
     @Transactional(readOnly = true)
     public List<AccountDirectoryEntry> directory() {
-        return accountRepository.findByOwnerSubjectNotOrderByHolderNameAsc(currentUser.subject())
+        return accountRepository.findDirectoryAccounts(currentUser.subject())
                 .stream()
                 .map(account -> new AccountDirectoryEntry(account.getId(), account.getHolderName()))
                 .toList();

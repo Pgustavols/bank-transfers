@@ -57,17 +57,19 @@ class OutboxPublisherTest {
     void shouldLeaveEventPendingWhenKafkaSendFails() {
         // Given: broker fora do ar
         String payload = "{\"transferId\":8}";
-        OutboxEvent event = new OutboxEvent(TransferCompletedEvent.TOPIC, 8L, payload);
-        when(outboxEventRepository.findTop50ByPublishedAtIsNullOrderByIdAsc()).thenReturn(List.of(event));
+        OutboxEvent first = new OutboxEvent(TransferCompletedEvent.TOPIC, 8L, payload);
+        OutboxEvent second = new OutboxEvent(TransferCompletedEvent.TOPIC, 9L, "{\"transferId\":9}");
+        when(outboxEventRepository.findTop50ByPublishedAtIsNullOrderByIdAsc()).thenReturn(List.of(first, second));
         when(kafkaTemplate.send(TransferCompletedEvent.TOPIC, "8", payload))
                 .thenReturn(CompletableFuture.failedFuture(new RuntimeException("broker down")));
 
         // When
         outboxPublisher.publishPending();
 
-        // Then: continua pendente para a proxima rodada tentar de novo
-        assertFalse(event.isPublished());
-        assertNull(event.getPublishedAt());
+        // Then: continua pendente e interrompe o lote para nao bloquear nem furar a ordem
+        assertFalse(first.isPublished());
+        assertNull(first.getPublishedAt());
+        verify(kafkaTemplate, never()).send(TransferCompletedEvent.TOPIC, "9", "{\"transferId\":9}");
         verify(outboxEventRepository, never()).save(any());
     }
 
