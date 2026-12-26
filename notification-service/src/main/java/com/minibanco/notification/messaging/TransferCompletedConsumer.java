@@ -10,7 +10,11 @@ import org.springframework.kafka.annotation.DltHandler;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.annotation.RetryableTopic;
 import org.springframework.kafka.retrytopic.TopicSuffixingStrategy;
+import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
+
+import java.nio.charset.StandardCharsets;
 
 /**
  * Consome o evento {@code transfer-completed} do Kafka.
@@ -40,6 +44,7 @@ public class TransferCompletedConsumer {
     @RetryableTopic(
             attempts = "3",
             backOff = @BackOff(delay = 1000, multiplier = 2.0),
+            exclude = {IllegalArgumentException.class},
             topicSuffixingStrategy = TopicSuffixingStrategy.SUFFIX_WITH_INDEX_VALUE)
     @KafkaListener(topics = TransferCompletedEvent.TOPIC,
             groupId = "${spring.kafka.consumer.group-id}")
@@ -49,13 +54,25 @@ public class TransferCompletedConsumer {
     }
 
     /**
-     * Chamado depois que a mensagem ja foi publicada na DLT. Aqui so
-     * registramos o erro; em producao seria o ponto de alerta e
-     * reprocessamento manual.
+     * Chamado depois que a mensagem ja foi publicada na DLT. Aceita qualquer
+     * payload (incluindo {@code byte[]} ou {@code null} de poison messages que
+     * falharam na desserializacao) sem lancar nova excecao.
      */
     @DltHandler
-    public void onTransferCompletedDeadLetter(TransferCompletedEvent event) {
-        log.error("Transfer-completed event moved to DLT after retries: transfer {}",
-                event.transferId());
+    public void onTransferCompletedDeadLetter(
+            Object payload,
+            @Header(value = KafkaHeaders.DLT_EXCEPTION_MESSAGE, required = false) String exceptionMessage) {
+        if (payload instanceof TransferCompletedEvent event) {
+            log.error("Transfer-completed event moved to DLT after retries: transfer {} (reason: {})",
+                    event.transferId(), exceptionMessage);
+            return;
+        }
+        if (payload instanceof byte[] bytes) {
+            log.error("Unparseable transfer-completed payload moved to DLT ({} bytes, reason: {}): {}",
+                    bytes.length, exceptionMessage, new String(bytes, StandardCharsets.UTF_8));
+            return;
+        }
+        log.error("Transfer-completed message moved to DLT (payload={}, reason={})",
+                payload, exceptionMessage);
     }
 }

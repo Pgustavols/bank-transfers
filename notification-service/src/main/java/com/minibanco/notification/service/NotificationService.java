@@ -40,6 +40,7 @@ public class NotificationService {
      */
     @Transactional
     public NotificationResponse record(TransferCompletedEvent event) {
+        validateEvent(event);
         Optional<Notification> existing = notificationRepository.findByTransferId(event.transferId());
         if (existing.isPresent()) {
             log.info("Notification {} already exists for transfer {}; skipping duplicate event",
@@ -55,6 +56,21 @@ public class NotificationService {
                 event.amount(),
                 event.occurredAt()));
         return NotificationResponse.from(notification);
+    }
+
+    private static void validateEvent(TransferCompletedEvent event) {
+        if (event == null) {
+            throw new IllegalArgumentException("transfer-completed event is required");
+        }
+        if (event.transferId() == null || event.fromAccountId() == null || event.toAccountId() == null) {
+            throw new IllegalArgumentException("transferId, fromAccountId and toAccountId are required");
+        }
+        if (event.amount() == null || event.amount().signum() <= 0) {
+            throw new IllegalArgumentException("amount must be positive");
+        }
+        if (event.occurredAt() == null) {
+            throw new IllegalArgumentException("occurredAt is required");
+        }
     }
 
     /**
