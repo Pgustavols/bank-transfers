@@ -26,7 +26,6 @@ import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Resource server do notification-service: sem token a API devolve 401.
@@ -86,10 +85,25 @@ public class SecurityConfig {
     JwtDecoder jwtDecoder(
             @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer,
             @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri:}") String jwkSetUri) {
-        AtomicReference<JwtDecoder> delegate = new AtomicReference<>();
-        return token -> delegate
-                .updateAndGet(current -> current != null ? current : createDecoder(issuer, jwkSetUri))
-                .decode(token);
+        return new JwtDecoder() {
+            private final Object lock = new Object();
+            private volatile JwtDecoder delegate;
+
+            @Override
+            public org.springframework.security.oauth2.jwt.Jwt decode(String token) {
+                JwtDecoder current = delegate;
+                if (current == null) {
+                    synchronized (lock) {
+                        current = delegate;
+                        if (current == null) {
+                            current = createDecoder(issuer, jwkSetUri);
+                            delegate = current;
+                        }
+                    }
+                }
+                return current.decode(token);
+            }
+        };
     }
 
     private static JwtDecoder createDecoder(String issuer, String jwkSetUri) {
@@ -106,7 +120,9 @@ public class SecurityConfig {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setTitle(title);
         response.setStatus(status.value());
-        response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+        if (status == HttpStatus.UNAUTHORIZED) {
+            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+        }
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         jsonMapper.writeValue(response.getOutputStream(), problem);
     }

@@ -20,6 +20,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -108,5 +109,14 @@ class NotificationServiceTest {
         assertEquals(42L, notifications.getFirst().transferId());
         verify(notificationRepository)
                 .findByFromOwnerSubjectOrToOwnerSubjectOrderByIdDesc("user-1", "user-1");
+    }
+
+    @Test
+    void shouldRejectInvalidEventBeforePersisting() {
+        TransferCompletedEvent invalid = new TransferCompletedEvent(
+                null, 1L, 2L, "user-1", "user-2", new BigDecimal("10.00"), Instant.now());
+
+        assertThrows(IllegalArgumentException.class, () -> notificationService.record(invalid));
+        verify(notificationRepository, never()).save(any());
     }
 }
