@@ -1,6 +1,11 @@
 import { CurrencyPipe } from '@angular/common';
 import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
+
+const amountFormatter = new Intl.NumberFormat('pt-BR', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 
 type View = 'conta' | 'transferencia' | 'notificacoes';
 export type CashAction = 'deposit' | 'withdraw';
@@ -104,6 +109,19 @@ export class NexoShellComponent {
     return String(id).padStart(4, '0');
   }
 
+  /**
+   * Mantem o valor como moeda pt-BR enquanto o usuario digita: os digitos sao
+   * lidos como centavos e o campo sempre exibe virgula decimal e duas casas.
+   */
+  onAmountInput(control: FormControl<string>, event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const digits = input.value.replace(/\D/g, '').slice(0, 15);
+    const cents = digits ? Number(digits) : 0;
+    const formatted = cents > 0 ? amountFormatter.format(cents / 100) : '';
+    control.setValue(formatted, { emitEvent: false });
+    input.value = formatted;
+  }
+
   open(view: View): void {
     if (this.pending) return;
     this.view = view;
@@ -202,9 +220,14 @@ export class NexoShellComponent {
 
   private parseCents(input: string): number | null {
     const value = input.trim();
-    if (!/^\d+([,.]\d{1,2})?$/.test(value)) return null;
+    if (!value) return null;
 
-    const [whole, fraction = ''] = value.replace(',', '.').split('.');
+    const normalized = value.includes(',')
+      ? value.replace(/\./g, '').replace(',', '.')
+      : value;
+    if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return null;
+
+    const [whole, fraction = ''] = normalized.split('.');
     const cents = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
     return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
   }
