@@ -1,15 +1,33 @@
-import { HttpInterceptorFn } from '@angular/common/http';
+import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { OAuthService } from 'angular-oauth2-oidc';
+import { catchError, throwError } from 'rxjs';
+import { AuthService } from './auth.service';
+import { API_URLS } from './config';
+
+function isApiRequest(url: string): boolean {
+  return url.startsWith(API_URLS.accounts) || url.startsWith(API_URLS.notifications);
+}
 
 /**
- * Coloca o access token em toda chamada HTTP. As APIs sao resource servers:
- * sem Authorization: Bearer o account-service devolve 401.
+ * Coloca o access token apenas nas chamadas as APIs do projeto e sincroniza
+ * o estado de autenticacao caso a API responda 401.
  */
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  const token = inject(OAuthService).getAccessToken();
-  if (!token) {
-    return next(req);
-  }
-  return next(req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }));
+  const oauth = inject(OAuthService);
+  const auth = inject(AuthService);
+  const token = isApiRequest(req.url) ? oauth.getAccessToken() : '';
+
+  const request = token
+    ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } })
+    : req;
+
+  return next(request).pipe(
+    catchError((err: unknown) => {
+      if (err instanceof HttpErrorResponse && err.status === 401) {
+        auth.handleUnauthorized();
+      }
+      return throwError(() => err);
+    }),
+  );
 };

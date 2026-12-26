@@ -8,9 +8,14 @@ import { TransferResponse } from './transfer.model';
 export class TransfersService {
   private readonly http = inject(HttpClient);
 
-  transfer(fromAccountId: number, toAccountId: number, amount: number): Observable<TransferResponse> {
+  transfer(
+    fromAccountId: number,
+    toAccountId: number,
+    amount: number,
+    idempotencyKey: string = crypto.randomUUID(),
+  ): Observable<TransferResponse> {
     return this.http.post<TransferResponse>(`${API_URLS.accounts}/transfers`,
       { fromAccountId, toAccountId, amount },
-      { headers: { 'Idempotency-Key': crypto.randomUUID() } });
+      { headers: { 'Idempotency-Key': idempotencyKey } });
   }
 }

@@ -19,13 +19,14 @@ export function describeError(error: unknown): string {
     return 'Não foi possível falar com a API. Ela está rodando?';
   }
   const problem = http?.error as ProblemDetail | null;
-  if (problem && typeof problem === 'object' && problem.detail) {
-    const status = problem.status ?? http.status;
+  if (problem && typeof problem === 'object' && (problem.detail || problem.title)) {
+    const status = problem.status ?? http?.status;
     const title = problem.title ?? 'Erro';
-    return `${status} ${title}: ${problem.detail}`;
+    const prefix = status !== undefined ? `${status} ${title}` : title;
+    return problem.detail ? `${prefix}: ${problem.detail}` : prefix;
   }
   if (typeof http?.error === 'string' && http.error.trim()) {
-    return `${http.status}: ${http.error}`;
+    return http?.status !== undefined ? `${http.status}: ${http.error}` : http.error;
   }
   return http?.message ?? 'Erro inesperado';
 }
