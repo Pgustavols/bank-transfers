@@ -1,6 +1,6 @@
 ﻿import { Component, OnDestroy, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { Subscription } from 'rxjs';
-import { Account, AccountMovement, MovementPage, MovementType } from '../accounts/account.model';
+import { Account, AccountMovement, MovementPage, MovementType, Reconciliation } from '../accounts/account.model';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuthService } from '../core/auth.service';
 import { describeError } from '../core/problem-detail';
@@ -85,6 +85,8 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
       <app-nexo-shell
         [name]="acc.holderName"
         [accountNumber]="acc.id.toString()"
+        [accountStatus]="acc.status"
+        [ledgerConsistent]="reconciliation()?.consistent ?? null"
         [balanceCents]="toCents(acc.balance)"
         [movements]="movements()"
         [movementsLoading]="movementsLoading()"
@@ -107,6 +109,7 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
         (movementFiltersChanged)="onMovementFiltersChanged($event)"
         (movementPageChange)="onMovementPageChange($event)"
         (receiptClosed)="receipt.set(null)"
+        (accountStatusToggled)="onAccountStatusToggle()"
         (viewChanged)="onViewChanged()"
         (logoutRequested)="auth.logout()" />
     }
@@ -249,6 +252,7 @@ export class DashboardPage implements OnInit, OnDestroy {
   protected readonly auth = inject(AuthService);
 
   protected readonly account = signal<Account | null>(null);
+  protected readonly reconciliation = signal<Reconciliation | null>(null);
   protected readonly movements = signal<NexoMovement[]>([]);
   protected readonly movementPage = signal(0);
   protected readonly movementTotalPages = signal(0);
@@ -288,6 +292,7 @@ export class DashboardPage implements OnInit, OnDestroy {
         this.account.set(account);
         this.loading.set(false);
         this.loadMovements(account.id);
+        this.loadReconciliation(account.id);
         this.loadNotifications();
         this.startNotificationStream();
       },
@@ -443,6 +448,7 @@ export class DashboardPage implements OnInit, OnDestroy {
         this.operationStatus.set(event.action === 'deposit' ? 'Depósito realizado.' : 'Saque realizado.');
         this.shell()?.finishCash();
         this.loadMovements(account.id);
+        this.loadReconciliation(account.id);
       },
       // Saldo insuficiente (422), validacao (400) e afins chegam como ProblemDetail.
       error: (e) => {
@@ -484,6 +490,7 @@ export class DashboardPage implements OnInit, OnDestroy {
         this.shell()?.finishTransfer();
         this.refreshAccount();
         this.loadMovements(acc.id, 0);
+        this.loadReconciliation(acc.id);
       },
       error: (e) => {
         this.pending.set(false);
@@ -496,9 +503,45 @@ export class DashboardPage implements OnInit, OnDestroy {
     return Math.round(balance * 100);
   }
 
+  protected onAccountStatusToggle(): void {
+    const acc = this.account();
+    if (!acc || this.pending()) return;
+    this.pending.set(true);
+    this.apiError.set('');
+    this.operationStatus.set('');
+    const request = acc.status === 'FROZEN'
+      ? this.accountsService.activate(acc.id)
+      : this.accountsService.freeze(acc.id);
+    request.subscribe({
+      next: (account) => {
+        this.account.set(account);
+        this.pending.set(false);
+        this.operationStatus.set(
+          account.status === 'FROZEN'
+            ? 'Conta congelada: saques e transferências enviadas estão bloqueados.'
+            : 'Conta reativada: operações liberadas.',
+        );
+      },
+      error: (e) => {
+        this.pending.set(false);
+        this.apiError.set(describeError(e));
+      },
+    });
+  }
+
+  private loadReconciliation(accountId: number): void {
+    this.accountsService.reconciliation(accountId).subscribe({
+      next: (result) => this.reconciliation.set(result),
+      error: () => this.reconciliation.set(null),
+    });
+  }
+
   private refreshAccount(): void {
     this.accountsService.ensureAccount().subscribe({
-      next: (account) => this.account.set(account),
+      next: (account) => {
+        this.account.set(account);
+        this.loadReconciliation(account.id);
+      },
       error: (e) => this.apiError.set(describeError(e)),
     });
   }

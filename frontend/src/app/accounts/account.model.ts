@@ -1,9 +1,21 @@
+export type AccountStatus = 'ACTIVE' | 'FROZEN';
+
 export interface Account {
   id: number;
   holderName: string;
   ownerSubject: string;
   balance: number;
+  status: AccountStatus;
   createdAt: string;
+}
+
+export interface Reconciliation {
+  accountId: number;
+  accountBalance: number;
+  ledgerBalance: number;
+  consistent: boolean;
+  entryCount: number;
+  checkedAt: string;
 }
 
 /** Destinatario retornado pela busca pontual por chave (id + titular). */

@@ -1,6 +1,7 @@
 import { CurrencyPipe } from '@angular/common';
 import { Component, EventEmitter, Input, Output, inject, signal } from '@angular/core';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
+import { AccountStatus } from '../accounts/account.model';
 import { AccountsService } from '../accounts/accounts.service';
 import { describeError } from '../core/problem-detail';
 
@@ -85,6 +86,8 @@ export class NexoShellComponent {
   @Input({ required: true }) name = '';
   @Input({ required: true }) accountNumber = '';
   @Input({ required: true }) balanceCents = 0;
+  @Input() accountStatus: AccountStatus = 'ACTIVE';
+  @Input() ledgerConsistent: boolean | null = null;
   @Input() movements: NexoMovement[] = [];
   @Input() movementsLoading = false;
   @Input() movementPage = 0;
@@ -107,6 +110,7 @@ export class NexoShellComponent {
   @Output() movementFiltersChanged = new EventEmitter<NexoMovementFilters>();
   @Output() movementPageChange = new EventEmitter<number>();
   @Output() receiptClosed = new EventEmitter<void>();
+  @Output() accountStatusToggled = new EventEmitter<void>();
   @Output() logoutRequested = new EventEmitter<void>();
   @Output() viewChanged = new EventEmitter<void>();
 
@@ -149,6 +153,10 @@ export class NexoShellComponent {
 
   get currentViewLabel(): string {
     return this.views.find((item) => item.id === this.view)?.label ?? '';
+  }
+
+  get isFrozen(): boolean {
+    return this.accountStatus === 'FROZEN';
   }
 
   initialsOf(name: string): string {
@@ -254,6 +262,10 @@ export class NexoShellComponent {
   }
 
   openCash(action: CashAction): void {
+    if (action === 'withdraw' && this.isFrozen) {
+      this.validationError.set('Conta congelada. Reative a conta para sacar.');
+      return;
+    }
     this.cashAction = this.cashAction === action ? null : action;
     this.cashForm.reset({ amount: '' });
     this.validationError.set('');
@@ -276,6 +288,10 @@ export class NexoShellComponent {
   reviewTransfer(): void {
     if (this.pending || this.lookupPending()) return;
     this.validationError.set('');
+    if (this.isFrozen) {
+      this.validationError.set('Conta congelada. Reative a conta para transferir.');
+      return;
+    }
 
     const { recipientKey, amount } = this.transferForm.getRawValue();
     const key = recipientKey.trim();
@@ -325,6 +341,10 @@ export class NexoShellComponent {
 
   submitCash(): void {
     if (!this.cashAction || this.pending) return;
+    if (this.cashAction === 'withdraw' && this.isFrozen) {
+      this.validationError.set('Conta congelada. Reative a conta para sacar.');
+      return;
+    }
     const { amount } = this.cashForm.getRawValue();
     const cents = this.parseCents(amount);
 

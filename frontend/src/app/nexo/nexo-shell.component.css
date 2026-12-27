@@ -1459,3 +1459,83 @@ legend {
     flex-wrap: wrap;
   }
 }
+
+/* --- Status da conta: congelada/ativa --- */
+.frozen-banner {
+  margin: 0 0 18px;
+  padding: 11px 14px;
+  border: 1px solid #f3d6a4;
+  border-radius: 11px;
+  background: #fff8eb;
+  color: #8a5a09;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.balance-label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.account-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid rgb(255 255 255 / 26%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 12%);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.account-pill.frozen {
+  border-color: rgb(255 214 153 / 55%);
+  background: rgb(255 196 92 / 22%);
+  color: #ffe0ad;
+}
+
+.account-pill.ledger-pill {
+  border-color: rgb(164 233 190 / 45%);
+  background: rgb(74 222 128 / 16%);
+  color: #c9f7d9;
+}
+
+.account-pill.ledger-pill.divergent {
+  border-color: rgb(255 160 160 / 60%);
+  background: rgb(248 113 113 / 24%);
+  color: #ffd0d0;
+}
+
+.account-status-button {
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+  margin-top: 14px;
+  padding: 6px 11px;
+  border: 1px solid rgb(255 255 255 / 26%);
+  border-radius: 9px;
+  background: rgb(255 255 255 / 9%);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.account-status-button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 18%);
+}
+
+.account-status-button.reactivate {
+  border-color: rgb(255 214 153 / 65%);
+  background: rgb(255 196 92 / 22%);
+  color: #ffe6bf;
+}
+
+.account-status-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}

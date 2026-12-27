@@ -4,6 +4,7 @@ import com.minibanco.account.cache.AccountCache;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
+import com.minibanco.account.repository.LedgerEntryRepository;
 import com.minibanco.account.repository.TransferRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,7 +54,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         // Nenhum teste aqui deve publicar evento no Kafka.
         "spring.kafka.admin.auto-create=false",
         // Sem o publicador do outbox: estes testes nao tem broker Kafka.
-        "outbox.publisher.enabled=false"
+        "outbox.publisher.enabled=false",
+		// Sem o job agendado: o teste controla o banco e o container pode encerrar.
+		"reconciliation.job.enabled=false"
 })
 @AutoConfigureMockMvc
 @Testcontainers
@@ -72,6 +75,7 @@ class SecurityIntegrationTest {
     private final AccountRepository accountRepository;
     private final AccountMovementRepository accountMovementRepository;
     private final TransferRepository transferRepository;
+    private final LedgerEntryRepository ledgerEntryRepository;
     private final JsonMapper jsonMapper;
     private final AccountCache accountCache;
 
@@ -79,12 +83,14 @@ class SecurityIntegrationTest {
                             AccountRepository accountRepository,
                             AccountMovementRepository accountMovementRepository,
                             TransferRepository transferRepository,
+                            LedgerEntryRepository ledgerEntryRepository,
                             JsonMapper jsonMapper,
                             AccountCache accountCache) {
         this.mockMvc = mockMvc;
         this.accountRepository = accountRepository;
         this.accountMovementRepository = accountMovementRepository;
         this.transferRepository = transferRepository;
+        this.ledgerEntryRepository = ledgerEntryRepository;
         this.jsonMapper = jsonMapper;
         this.accountCache = accountCache;
     }
@@ -92,6 +98,7 @@ class SecurityIntegrationTest {
     @BeforeEach
     void cleanDatabase() {
         accountCache.clear();
+        ledgerEntryRepository.deleteAll();
         accountMovementRepository.deleteAll();
         transferRepository.deleteAll();
         accountRepository.deleteAll();
@@ -205,6 +212,108 @@ class SecurityIntegrationTest {
 
         Account account = accountRepository.findById(accountId).orElseThrow();
         assertEquals(0, new BigDecimal("60.00").compareTo(account.getBalance()));
+    }
+
+    @Test
+    void shouldFreezeAndReactivateAccountBlockingOutflowsButAllowingDeposits() throws Exception {
+        long ownerId = createAccount(OWNER, "Paulo Gustavo");
+        long otherId = createAccount(OTHER, "Maria Silva");
+        mockMvc.perform(post("/accounts/{id}/deposits", ownerId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "deposit-before-freeze")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 200.00}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/accounts/{id}/freeze", ownerId).with(tokenFor(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FROZEN"));
+        mockMvc.perform(post("/accounts/{id}/freeze", ownerId).with(tokenFor(OTHER)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/accounts/{id}/withdrawals", ownerId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "withdraw-while-frozen")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 10.00}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(content().string(containsString("Account frozen")));
+        mockMvc.perform(post("/transfers")
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "transfer-while-frozen")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fromAccountId\":" + ownerId + ",\"toAccountId\":" + otherId
+                                + ",\"amount\": 10.00}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(content().string(containsString("Account frozen")));
+        // Entrada continua permitida em conta congelada.
+        mockMvc.perform(post("/accounts/{id}/deposits", ownerId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "deposit-while-frozen")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 50.00}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FROZEN"));
+
+        mockMvc.perform(post("/accounts/{id}/activate", ownerId).with(tokenFor(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+        mockMvc.perform(post("/accounts/{id}/withdrawals", ownerId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "withdraw-after-activate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 10.00}"))
+                .andExpect(status().isOk());
+
+        Account account = accountRepository.findById(ownerId).orElseThrow();
+        assertEquals(0, new BigDecimal("240.00").compareTo(account.getBalance()));
+    }
+
+    @Test
+    void shouldEnforcePerTransferAndDailyTransferLimits() throws Exception {
+        long ownerId = createAccount(OWNER, "Paulo Gustavo");
+        long otherId = createAccount(OTHER, "Maria Silva");
+        mockMvc.perform(post("/accounts/{id}/deposits", ownerId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "deposit-large")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 20000.00}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/transfers")
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "transfer-above-max")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fromAccountId\":" + ownerId + ",\"toAccountId\":" + otherId
+                                + ",\"amount\": 5000.01}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.title").value("Transfer limit exceeded"))
+                .andExpect(jsonPath("$.scope").value("per_transfer"));
+
+        for (int i = 1; i <= 2; i++) {
+            mockMvc.perform(post("/transfers")
+                            .with(tokenFor(OWNER))
+                            .header("Idempotency-Key", "transfer-daily-" + i)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"fromAccountId\":" + ownerId + ",\"toAccountId\":" + otherId
+                                    + ",\"amount\": 5000.00}"))
+                    .andExpect(status().isCreated());
+        }
+
+        mockMvc.perform(post("/transfers")
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "transfer-daily-over")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fromAccountId\":" + ownerId + ",\"toAccountId\":" + otherId
+                                + ",\"amount\": 0.01}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.title").value("Transfer limit exceeded"))
+                .andExpect(jsonPath("$.scope").value("daily"));
+
+        Account from = accountRepository.findById(ownerId).orElseThrow();
+        Account to = accountRepository.findById(otherId).orElseThrow();
+        assertEquals(0, new BigDecimal("10000.00").compareTo(from.getBalance()));
+        assertEquals(0, new BigDecimal("10000.00").compareTo(to.getBalance()));
     }
 
     @Test
@@ -447,6 +556,68 @@ class SecurityIntegrationTest {
         assertEquals(1, otherMovements.size());
         assertEquals("TRANSFER_IN", otherMovements.get(0).get("type").asString());
         assertEquals("Paulo Gustavo", otherMovements.get(0).get("counterpartyName").asString());
+    }
+
+    @Test
+    void shouldRecordDoubleEntryLedgerAndReconcileAccount() throws Exception {
+        long ownerId = createAccount(OWNER, "Paulo Gustavo", "paulo@example.com");
+        long otherId = createAccount(OTHER, "Maria Silva", "maria@example.com");
+
+        mockMvc.perform(post("/accounts/{id}/deposits", ownerId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "ledger-deposit")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 100.00}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/accounts/{id}/withdrawals", ownerId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "ledger-withdraw")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 30.00}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/transfers")
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "ledger-transfer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fromAccountId\":" + ownerId + ",\"toAccountId\":" + otherId
+                                + ",\"amount\": 20.00}"))
+                .andExpect(status().isCreated());
+
+        // Cada operacao grava duas linhas com o mesmo transaction_ref e soma zero.
+        assertEquals(6L, ledgerEntryRepository.count());
+        mockMvc.perform(get("/accounts/{id}/reconciliation", ownerId)
+                        .with(tokenFor(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountId").value(ownerId))
+                .andExpect(jsonPath("$.accountBalance").value(50.00))
+                .andExpect(jsonPath("$.ledgerBalance").value(50.00))
+                .andExpect(jsonPath("$.consistent").value(true))
+                .andExpect(jsonPath("$.entryCount").value(3));
+        mockMvc.perform(get("/accounts/{id}/reconciliation", otherId)
+                        .with(tokenFor(OTHER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountBalance").value(20.00))
+                .andExpect(jsonPath("$.ledgerBalance").value(20.00))
+                .andExpect(jsonPath("$.consistent").value(true))
+                .andExpect(jsonPath("$.entryCount").value(1));
+
+        mockMvc.perform(get("/accounts/{id}/reconciliation", ownerId)
+                        .with(tokenFor(OTHER)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/accounts/{id}/reconciliation", ownerId))
+                .andExpect(status().isUnauthorized());
+
+        // Simula uma escrita fora do ledger: o job/endpoint precisa acusar divergencia.
+        Account tampered = accountRepository.findById(ownerId).orElseThrow();
+        tampered.credit(new BigDecimal("5.00"));
+        accountRepository.save(tampered);
+
+        mockMvc.perform(get("/accounts/{id}/reconciliation", ownerId)
+                        .with(tokenFor(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountBalance").value(55.00))
+                .andExpect(jsonPath("$.ledgerBalance").value(50.00))
+                .andExpect(jsonPath("$.consistent").value(false));
     }
 
     private static JsonNode findMovement(JsonNode movements, String type) {

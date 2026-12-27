@@ -2,7 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URLS } from '../core/config';
-import { Account, AccountLookupResult, MovementPage, MovementQuery } from './account.model';
+import { Account, AccountLookupResult, MovementPage, MovementQuery, Reconciliation } from './account.model';
 
 @Injectable({ providedIn: 'root' })
 export class AccountsService {
@@ -56,5 +56,20 @@ export class AccountsService {
     return this.http.post<Account>(`${this.baseUrl}/${id}/withdrawals`, { amount }, {
       headers: { 'Idempotency-Key': idempotencyKey },
     });
+  }
+
+  /** Congela a conta: saques e transferencias enviadas passam a ser recusados. */
+  freeze(id: number): Observable<Account> {
+    return this.http.post<Account>(`${this.baseUrl}/${id}/freeze`, null);
+  }
+
+  /** Reativa a conta congelada, liberando as saidas novamente. */
+  activate(id: number): Observable<Account> {
+    return this.http.post<Account>(`${this.baseUrl}/${id}/activate`, null);
+  }
+
+  /** Confere o saldo materializado da conta contra a soma dos lancamentos do ledger. */
+  reconciliation(id: number): Observable<Reconciliation> {
+    return this.http.get<Reconciliation>(`${this.baseUrl}/${id}/reconciliation`);
   }
 }

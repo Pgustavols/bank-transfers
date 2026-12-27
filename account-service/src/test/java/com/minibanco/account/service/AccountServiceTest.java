@@ -6,7 +6,9 @@ import com.minibanco.account.api.dto.MovementPageResponse;
 import com.minibanco.account.cache.AccountCache;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.domain.AccountMovement;
+import com.minibanco.account.domain.AccountStatus;
 import com.minibanco.account.exception.AccountForbiddenException;
+import com.minibanco.account.exception.AccountFrozenException;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidMovementQueryException;
@@ -62,6 +64,9 @@ class AccountServiceTest {
 
     @Mock
     private AccountCache accountCache;
+
+    @Mock
+    private LedgerService ledgerService;
 
     @InjectMocks
     private AccountService accountService;
@@ -312,7 +317,7 @@ class AccountServiceTest {
     @Test
     void shouldReturnCachedAccountWhenOpeningForOwnerWithoutQueryingDatabase() {
         AccountResponse cached = new AccountResponse(1L, "Paulo Gustavo", OWNER,
-                new BigDecimal("50.00"), Instant.parse("2026-01-01T00:00:00Z"));
+                new BigDecimal("50.00"), AccountStatus.ACTIVE, Instant.parse("2026-01-01T00:00:00Z"));
         when(currentUser.subject()).thenReturn(OWNER);
         when(accountCache.findByOwner(OWNER)).thenReturn(Optional.of(cached));
 
@@ -325,7 +330,7 @@ class AccountServiceTest {
     @Test
     void shouldReturnCachedAccountFromFindByIdWhenOwnerMatches() {
         AccountResponse cached = new AccountResponse(1L, "Paulo Gustavo", OWNER,
-                new BigDecimal("50.00"), Instant.parse("2026-01-01T00:00:00Z"));
+                new BigDecimal("50.00"), AccountStatus.ACTIVE, Instant.parse("2026-01-01T00:00:00Z"));
         when(currentUser.subject()).thenReturn(OWNER);
         when(accountCache.findById(1L)).thenReturn(Optional.of(cached));
 
@@ -338,12 +343,57 @@ class AccountServiceTest {
     @Test
     void shouldRejectCachedAccountOfSomeoneElse() {
         AccountResponse cached = new AccountResponse(1L, "Maria Silva", "user-2",
-                new BigDecimal("50.00"), Instant.parse("2026-01-01T00:00:00Z"));
+                new BigDecimal("50.00"), AccountStatus.ACTIVE, Instant.parse("2026-01-01T00:00:00Z"));
         when(currentUser.subject()).thenReturn(OWNER);
         when(accountCache.findById(1L)).thenReturn(Optional.of(cached));
 
         assertThrows(AccountForbiddenException.class, () -> accountService.findById(1L));
         verifyNoInteractions(accountRepository);
+    }
+
+    @Test
+    void shouldFreezeAndActivateOwnAccountAndEvictCache() {
+        Account account = new Account("Paulo Gustavo", OWNER);
+        org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+
+        AccountResponse frozen = accountService.freeze(1L);
+
+        assertEquals(AccountStatus.FROZEN, frozen.status());
+        assertEquals(AccountStatus.FROZEN, account.getStatus());
+        verify(accountCache).evict(1L);
+
+        AccountResponse active = accountService.activate(1L);
+
+        assertEquals(AccountStatus.ACTIVE, active.status());
+        assertEquals(AccountStatus.ACTIVE, account.getStatus());
+    }
+
+    @Test
+    void shouldRejectFreezeOfSomeoneElsesAccount() {
+        Account account = new Account("Maria Silva", "user-2");
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+
+        assertThrows(AccountForbiddenException.class, () -> accountService.freeze(1L));
+        assertEquals(AccountStatus.ACTIVE, account.getStatus());
+        verifyNoInteractions(accountCache);
+    }
+
+    @Test
+    void shouldRejectWithdrawWhenAccountIsFrozen() {
+        runIdempotentOperation();
+        Account account = new Account("Paulo Gustavo", OWNER);
+        account.credit(new BigDecimal("100.00"));
+        account.freeze();
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+
+        assertThrows(AccountFrozenException.class,
+                () -> accountService.withdraw(1L, new BigDecimal("10.00"), "withdraw-frozen"));
+        assertEquals(0, new BigDecimal("100.00").compareTo(account.getBalance()));
+        verify(accountMovementRepository, never()).save(any(AccountMovement.class));
     }
 
     @Test

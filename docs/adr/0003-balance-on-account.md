@@ -1,5 +1,9 @@
 # ADR 0003 — Saldo na conta, sem ledger de dupla entrada
 
+> Atualização: a decisão de manter o saldo em `account` continua, mas o ledger
+> de partidas dobradas foi adicionado depois na ADR 0018 para auditoria e
+> conciliação.
+
 ## Contexto
 
 Toda movimentação de dinheiro precisa ser registrada de forma auditável e

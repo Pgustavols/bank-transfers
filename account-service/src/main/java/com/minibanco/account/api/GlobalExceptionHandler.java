@@ -1,7 +1,9 @@
 package com.minibanco.account.api;
 
 import com.minibanco.account.exception.AccountForbiddenException;
+import com.minibanco.account.exception.AccountFrozenException;
 import com.minibanco.account.exception.AccountNotFoundException;
+import com.minibanco.account.exception.TransferLimitExceededException;
 import com.minibanco.account.exception.IdempotencyKeyConflictException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidIdempotencyKeyException;
@@ -79,6 +81,26 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         problem.setProperty("accountId", ex.getAccountId());
         problem.setProperty("balance", ex.getBalance());
         problem.setProperty("requestedAmount", ex.getRequestedAmount());
+        return problem;
+    }
+
+    @ExceptionHandler(AccountFrozenException.class)
+    public ProblemDetail handleAccountFrozen(AccountFrozenException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        problem.setTitle("Account frozen");
+        problem.setProperty("accountId", ex.getAccountId());
+        return problem;
+    }
+
+    @ExceptionHandler(TransferLimitExceededException.class)
+    public ProblemDetail handleTransferLimitExceeded(TransferLimitExceededException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        problem.setTitle("Transfer limit exceeded");
+        problem.setProperty("scope", ex.getScope());
+        problem.setProperty("limit", ex.getLimit());
+        problem.setProperty("attemptedAmount", ex.getAttemptedAmount());
         return problem;
     }
 

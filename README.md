@@ -82,22 +82,36 @@ os trade-offs estão registrados nos [ADRs](docs/adr/README.md).
   que movimentam dinheiro.
 - **Autorização por dono:** operar ou consultar a conta de outra pessoa
   devolve `403`.
+- **Limites e status da conta:** limite configurável por transferência e diário
+  (padrão R$ 5.000,00 e R$ 10.000,00, dia civil em `America/Sao_Paulo`) e
+  status `ACTIVE`/`FROZEN`; o dono congela/reativa a conta, e conta congelada
+  recusa saque e transferência enviada, mas continua recebendo (ADR 0017).
+- **Ledger de partidas dobradas:** toda operação grava lançamentos imutáveis
+  com soma zero e o mesmo `transaction_ref` na transação do saldo; há endpoint
+  de conciliação por conta e job periódico comparando saldo × ledger
+  (ADR 0018).
+- **Comprovante e extrato:** `POST /transfers` devolve os nomes do pagador e
+  recebedor para o comprovante; `GET /accounts/{id}/movements` é paginado e
+  filtra por tipo e período.
 - **Cache local de saldo (Caffeine):** `POST /accounts/me` e `GET /accounts/{id}`
   leem o saldo do cache na JVM; depósito, saque e transferência invalidam as
   contas afetadas depois do commit (ADR 0014).
-- **Movimentações recentes:** `GET /accounts/{id}/movements` lista as 10
-  últimas entradas e saídas da conta.
 - **Destinatário por chave:** cada conta recebe a chave de transferência
   (`email` ou, sem ele, `preferred_username` do token, normalizada em
   minúsculas). `GET /accounts/lookup?key=...` busca pontualmente uma conta de
   outro usuário e devolve apenas `id` e `holderName`; chave inexistente dá
   `404` e a própria conta dá `422`. Não existe listagem pública de contas.
-- **Notificações por usuário:** `GET /notifications` exige token e filtra pelo
-  dono no servidor.
-- **Três telas no frontend:** **Minha conta** (saldo, ações rápidas, depósito,
-  saque e movimentações recentes), **Transferência** (e-mail ou usuário do
-  destinatário, valor e revisão com o nome do titular) e **Notificações**.
-  Erros da API (`ProblemDetail`) são exibidos na tela.
+- **Notificações em tempo real:** `GET /notifications` exige token e filtra
+  pelo dono no servidor; há SSE em `GET /notifications/stream`, leitura por
+  usuário (`PATCH /notifications/{id}/read`) e contagem de não lidas.
+- **Correlation ID ponta a ponta:** o frontend envia `X-Correlation-Id`; os
+  dois serviços o propagam por logs, MDC, outbox, header Kafka e ledger
+  (ADR 0016).
+- **Três telas no frontend:** **Minha conta** (saldo, status, ações rápidas,
+  depósito, saque, extrato paginado/filtrado e comprovante), **Transferência**
+  (e-mail ou usuário do destinatário, valor e revisão com o nome do titular) e
+  **Notificações** (tempo real, badge e marcar como lida). Erros da API
+  (`ProblemDetail`) são exibidos na tela.
 
 ## Como rodar
 
@@ -132,6 +146,8 @@ Variáveis usadas:
 | `KEYCLOAK_ISSUER_URI`, `KEYCLOAK_JWK_SET_URI`, `KEYCLOAK_TOKEN_URI` | não | padrões apontam para `http://localhost:8082/realms/minibanco`; no Compose/K8s o JWK set usa o DNS interno |
 | `CORS_ALLOWED_ORIGINS` | não | padrão `http://localhost:4200`; nunca use `*` |
 | `ACCOUNT_CACHE_MAX_SIZE`, `ACCOUNT_CACHE_TTL_SECONDS` | não | cache local Caffeine do `account-service`: padrões `1000` contas e `60` segundos |
+| `LIMITS_TRANSFER_MAX_AMOUNT`, `LIMITS_TRANSFER_DAILY_MAX_AMOUNT`, `LIMITS_TRANSFER_DAY_ZONE` | não | limites por transferência/diário e fuso do dia civil: padrões `5000.00`, `10000.00` e `America/Sao_Paulo` |
+| `RECONCILIATION_JOB_ENABLED`, `RECONCILIATION_JOB_INTERVAL_MS`, `RECONCILIATION_JOB_INITIAL_DELAY_MS` | não | job periódico de conciliação saldo × ledger: habilitado por padrão, a cada 5 minutos |
 
 ### 2. Aplicação completa no Docker Compose
 
@@ -263,10 +279,13 @@ validado como resource server (`issuer` + chaves públicas do Keycloak).
 | `POST` | `/accounts/me` | Abre ou devolve a conta única do usuário autenticado (idempotente) |
 | `GET` | `/accounts` | Lista apenas as contas do usuário autenticado |
 | `GET` | `/accounts/{id}` | Busca a conta do usuário (`403` para conta de outra pessoa) |
-| `GET` | `/accounts/{id}/movements` | Últimas 10 movimentações da conta, mais recentes primeiro |
+| `GET` | `/accounts/{id}/movements` | Extrato paginado da conta (`page`, `size`, `type`, `from`, `to`), mais recentes primeiro |
+| `GET` | `/accounts/{id}/reconciliation` | Compara o saldo da conta com a soma dos lançamentos do ledger |
 | `GET` | `/accounts/lookup?key=...` | Busca pontual de destinatário por e-mail/usuário (`id` + `holderName`); `404` se não existir, `422` para a própria conta |
 | `POST` | `/accounts/{id}/deposits` | Deposita `amount`; exige `Idempotency-Key` |
 | `POST` | `/accounts/{id}/withdrawals` | Saca `amount`; exige `Idempotency-Key` |
+| `POST` | `/accounts/{id}/freeze` | Congela a conta (saques e transferências enviadas passam a ser recusados); idempotente |
+| `POST` | `/accounts/{id}/activate` | Reativa a conta congelada; idempotente |
 | `POST` | `/transfers` | Transfere `amount` de `fromAccountId` para `toAccountId`; exige `Idempotency-Key` |
 | `GET` | `/actuator/health` | Health check (liveness/readiness em `/actuator/health/liveness` e `/readiness`) |
 | `GET` | `/swagger-ui.html` | Swagger UI (login de desenvolvimento via client `minibanco-cli`) |
@@ -284,15 +303,20 @@ lê o resultado já commitado.
 - `POST /accounts/{id}/deposits` e `POST /accounts/{id}/withdrawals`
   - corpo: `{"amount": 100.00}`
   - resposta `200`: `AccountResponse` (`id`, `holderName`, `ownerSubject`,
-    `balance`, `createdAt`)
+    `balance`, `status`, `createdAt`)
 - `POST /transfers`
   - corpo: `{"fromAccountId": 1, "toAccountId": 2, "amount": 30.00}`
   - resposta `201`: `TransferResponse` (`id`, `fromAccountId`,
-    `toAccountId`, `amount`, `createdAt`)
-- `GET /accounts/{id}/movements`
-  - resposta `200`: lista de `MovementResponse` (`id`, `type`, `amount`,
-    `counterpartyAccountId`, `counterpartyName`, `createdAt`), com `type` em
-    `DEPOSIT`, `WITHDRAWAL`, `TRANSFER_OUT`, `TRANSFER_IN`
+    `fromHolderName`, `toAccountId`, `toHolderName`, `amount`, `createdAt`)
+- `GET /accounts/{id}/movements?page=0&size=10&type=...&from=...&to=...`
+  - resposta `200`: `MovementPageResponse` (`content`, `page`, `size`,
+    `totalElements`, `totalPages`, `hasNext`); cada item é `MovementResponse`
+    (`id`, `type`, `amount`, `counterpartyAccountId`, `counterpartyName`,
+    `createdAt`), com `type` em `DEPOSIT`, `WITHDRAWAL`, `TRANSFER_OUT`,
+    `TRANSFER_IN`
+- `GET /accounts/{id}/reconciliation`
+  - resposta `200`: `ReconciliationResponse` (`accountId`, `accountBalance`,
+    `ledgerBalance`, `consistent`, `entryCount`, `checkedAt`)
 - `GET /accounts/lookup?key=...`
   - resposta `200`: `{"id": 2, "holderName": "..."}`
   - `400` chave vazia, `404` nenhuma conta com a chave, `422` própria conta
@@ -302,10 +326,12 @@ lê o resultado já commitado.
 | Método | Rota | Descrição |
 |---|---|---|
 | `GET` | `/notifications` | Notificações em que o usuário autenticado é dono da conta de origem ou destino |
+| `GET` | `/notifications/stream` | Stream SSE de novas notificações do usuário |
+| `PATCH` | `/notifications/{id}/read` | Marca a notificação como lida pelo usuário (idempotente) |
 | `GET` | `/actuator/health` | Health check (liveness/readiness em `/actuator/health/liveness` e `/readiness`) |
 
 `NotificationResponse`: `id`, `transferId`, `fromAccountId`, `toAccountId`,
-`amount`, `occurredAt`, `receivedAt`.
+`amount`, `occurredAt`, `receivedAt`, `readAt` (nulo enquanto não lida).
 
 ### Exemplo de uso com `curl`
 
@@ -340,9 +366,14 @@ curl -X POST http://localhost:8080/transfers \
   -H "Content-Type: application/json" \
   -d '{"fromAccountId":1,"toAccountId":2,"amount":100.00}'
 
-# movimentações e notificações do usuário
-curl http://localhost:8080/accounts/1/movements -H "Authorization: Bearer $TOKEN"
+# extrato paginado/filtrado, conciliação e notificações do usuário
+curl "http://localhost:8080/accounts/1/movements?page=0&size=10" -H "Authorization: Bearer $TOKEN"
+curl http://localhost:8080/accounts/1/reconciliation -H "Authorization: Bearer $TOKEN"
 curl http://localhost:8081/notifications -H "Authorization: Bearer $TOKEN"
+
+# congelar/reativar a conta (bloqueia saques e transferências enviadas)
+curl -X POST http://localhost:8080/accounts/1/freeze -H "Authorization: Bearer $TOKEN"
+curl -X POST http://localhost:8080/accounts/1/activate -H "Authorization: Bearer $TOKEN"
 ```
 
 ## Tabela de erros
@@ -356,12 +387,15 @@ extras: `errors` (mapa campo → mensagem em erros de validação), `accountId`,
 | `400` | `Invalid request` | Bean Validation falhou (`amount` ausente, `<= 0` ou com mais de 2 casas; campos obrigatórios ausentes) ou JSON malformado |
 | `400` | `Invalid idempotency key` | `Idempotency-Key` ausente, em branco ou com mais de 255 caracteres em depósito, saque ou transferência |
 | `400` | `Invalid transfer key` | `key` ausente ou em branco em `GET /accounts/lookup` |
+| `400` | `Invalid movement query` | `page < 0`, `size` fora de 1..100 ou `from > to` no extrato |
 | `401` | `Unauthorized` | Token ausente, expirado ou inválido (header `WWW-Authenticate: Bearer`) |
-| `403` | `Forbidden` | Conta de outra pessoa em `GET`, movimentações, depósito, saque ou origem da transferência |
+| `403` | `Forbidden` | Conta de outra pessoa em `GET`, movimentações, conciliação, depósito, saque, congelamento ou origem da transferência |
 | `404` | `Account not found` | Conta de origem/destino ou `id` informado não existe |
 | `404` | `Recipient not found` | Nenhuma conta tem a chave informada em `GET /accounts/lookup` |
 | `409` | `Concurrent modification` | Lock otimista (`@Version`) detectou que outra operação alterou a conta; basta tentar de novo |
 | `409` | `Idempotency key conflict` | Mesma `Idempotency-Key` reutilizada com outro corpo/endpoint |
+| `422` | `Account frozen` | Saque ou transferência enviada por conta `FROZEN` (inclui `accountId`) |
+| `422` | `Transfer limit exceeded` | Valor acima do limite por transferência ou do limite diário (inclui `scope`, `limit` e `attemptedAmount`) |
 | `422` | `Insufficient funds` | Saldo menor que o valor do saque ou da transferência (inclui `balance` e `requestedAmount`) |
 | `422` | `Invalid transfer` | `fromAccountId` igual a `toAccountId` ou busca pela própria chave em `GET /accounts/lookup` |
 
@@ -371,11 +405,13 @@ Todas as decisões relevantes estão em [`docs/adr/`](docs/adr/README.md), uma
 por arquivo, com contexto, decisão e trade-offs:
 
 - **Consistência:** lock otimista (`@Version`) nas contas (ADR 0001), saldo
-  direto na conta em vez de ledger de dupla entrada (ADR 0003) e idempotência
-  por chave nos POSTs que movimentam dinheiro (ADR 0006).
+  direto na conta (ADR 0003) com ledger de partidas dobradas imutável e
+  conciliação (ADR 0018), idempotência por chave nos POSTs que movimentam
+  dinheiro (ADR 0006), limites de transferência e status `ACTIVE`/`FROZEN`
+  (ADR 0017).
 - **Banco e mensageria:** SQL Server (ADR 0002), Kafka para notificações com
   outbox transacional (ADR 0004), consumidor idempotente com retry e DLT
-  (Etapa 11).
+  (Etapa 11) e correlation ID ponta a ponta (ADR 0016).
 - **Segurança:** Keycloak/OAuth2 com autorização por dono (ADR 0005), login do
   Swagger por password flow só em desenvolvimento (ADR 0007), frontend com
   Authorization Code + PKCE e CORS restrito (ADR 0010).
@@ -392,10 +428,10 @@ por arquivo, com contexto, decisão e trade-offs:
 
 ```text
 bank-transfers/
-├── account-service/        # API de contas, saldo, movimentações e transferências
-│   └── src/main/resources/db/migration/   # Flyway V1..V8
-├── notification-service/   # consumidor Kafka e GET /notifications
-│   └── src/main/resources/db/migration/   # Flyway V1..V3
+├── account-service/        # API de contas, saldo, movimentações, ledger e transferências
+│   └── src/main/resources/db/migration/   # Flyway V1..V11
+├── notification-service/   # consumidor Kafka, SSE e GET /notifications
+│   └── src/main/resources/db/migration/   # Flyway V1..V4
 ├── frontend/               # SPA Angular 21 com a interface Nexo
 ├── keycloak/               # realm minibanco + tema de login Nexo
 ├── k8s/                    # manifestos Kubernetes (kind) + README
@@ -408,11 +444,13 @@ bank-transfers/
 
 ## Frontend (Angular)
 
-O app tem três telas: **Minha conta** (saldo, depósito, saque e movimentações
-recentes), **Transferência** (destinatário, valor, revisão e confirmação) e
-**Notificações**. A transferência usa a conta logada como origem e busca o
-destinatário por e-mail ou usuário antes de mostrar a revisão com o nome do
-titular. Detalhes de estrutura e scripts em
+O app tem três telas: **Minha conta** (saldo, status/congelamento, depósito,
+saque, extrato paginado com filtros e comprovante de transferência),
+**Transferência** (destinatário, valor, revisão e confirmação) e
+**Notificações** (SSE em tempo real, badge de não lidas e marcar como lida). A
+transferência usa a conta logada como origem e busca o destinatário por e-mail
+ou usuário antes de mostrar a revisão com o nome do titular. O frontend envia
+`X-Correlation-Id` em HTTP/SSE. Detalhes de estrutura e scripts em
 [`frontend/README.md`](frontend/README.md).
 
 O login usa Authorization Code + PKCE pelo client público `minibanco-web`
@@ -435,20 +473,19 @@ notificações em que o `sub` autenticado é dono da conta de origem ou de desti
 
 ## Limitações conhecidas e o que eu faria diferente
 
-- **Ledger de dupla entrada:** o saldo fica direto na conta e as movimentações
-  são um histórico simples. Em um banco real, eu usaria um ledger de dupla
-  entrada (lançamentos imutáveis com partidas dobradas), conciliação e
-  fechamento diário; aqui foi escolha deliberada de escopo (ADR 0003).
-- **Job de reconciliação:** não há processo periódico comparando saldo,
-  lançamentos, transferências e eventos para detectar divergências.
-- **Correlation id e observabilidade:** não há correlation id propagado entre
-  HTTP, Kafka e banco nem métricas avançadas (latência por endpoint, taxa de
-  retry/DLT, filas do outbox). O Actuator expõe apenas health/info; em produção
-  entrariam Micrometer/Prometheus, tracing distribuído e alertas.
-- **Crescimento das tabelas:** `outbox_event`, `account` e
-  `account_movement` (account-service) e `notification` (notification-service)
-  crescem sem limite; em produção precisariam de expurgo/arquivamento
-  periódico.
+- **Ledger e conciliação:** o ledger de partidas dobradas existe (ADR 0018),
+  mas usa uma única contraparte externa (`account_id` nulo) para depósitos,
+  saques e saldos iniciais, sem plano de contas nem fechamento diário. A
+  conciliação compara saldo × lançamentos da conta; não confere transferências,
+  eventos ou notificações entre si.
+- **Observabilidade:** há correlation id ponta a ponta (ADR 0016), mas não há
+  métricas avançadas (latência por endpoint, taxa de retry/DLT, filas do
+  outbox) nem tracing distribuído. O Actuator expõe apenas health/info; em
+  produção entrariam Micrometer/Prometheus, OpenTelemetry e alertas.
+- **Crescimento das tabelas:** `outbox_event`, `account`, `account_movement` e
+  `ledger_entry` (account-service), `notification` e `notification_read`
+  (notification-service) crescem sem limite; em produção precisariam de
+  expurgo/arquivamento periódico (o ledger, particionamento).
 - **Notificações legadas:** linha gravada antes da coluna de owners ficar
   disponível tem subjects nulos e não aparece para ninguém; em produção um
   backfill consultaria os serviços de origem.
