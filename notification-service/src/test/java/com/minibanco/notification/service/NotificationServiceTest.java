@@ -2,7 +2,12 @@ package com.minibanco.notification.service;
 
 import com.minibanco.notification.api.dto.NotificationResponse;
 import com.minibanco.notification.domain.Notification;
+import com.minibanco.notification.domain.NotificationRead;
+import com.minibanco.notification.domain.NotificationReadId;
 import com.minibanco.notification.event.TransferCompletedEvent;
+import com.minibanco.notification.exception.NotificationForbiddenException;
+import com.minibanco.notification.exception.NotificationNotFoundException;
+import com.minibanco.notification.repository.NotificationReadRepository;
 import com.minibanco.notification.repository.NotificationRepository;
 import com.minibanco.notification.security.CurrentUser;
 import org.junit.jupiter.api.Test;
@@ -20,6 +25,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -31,6 +37,9 @@ class NotificationServiceTest {
 
     @Mock
     private NotificationRepository notificationRepository;
+
+    @Mock
+    private NotificationReadRepository notificationReadRepository;
 
     @Mock
     private CurrentUser currentUser;
@@ -99,6 +108,7 @@ class NotificationServiceTest {
         when(currentUser.subject()).thenReturn("user-1");
         when(notificationRepository.findByFromOwnerSubjectOrToOwnerSubjectOrderByIdDesc("user-1", "user-1"))
                 .thenReturn(List.of(visible));
+        when(notificationReadRepository.findReads("user-1", List.of(5L))).thenReturn(List.of());
 
         // When
         List<NotificationResponse> notifications = notificationService.findForCurrentUser();
@@ -107,8 +117,53 @@ class NotificationServiceTest {
         assertEquals(1, notifications.size());
         assertEquals(5L, notifications.getFirst().id());
         assertEquals(42L, notifications.getFirst().transferId());
+        assertNull(notifications.getFirst().readAt());
         verify(notificationRepository)
                 .findByFromOwnerSubjectOrToOwnerSubjectOrderByIdDesc("user-1", "user-1");
+    }
+
+    @Test
+    void shouldMarkOwnedNotificationAsReadPerUserAndPreserveFirstReadTime() {
+        Instant occurredAt = Instant.parse("2026-12-17T12:00:00Z");
+        Instant readAt = Instant.parse("2026-12-17T12:05:00Z");
+        Notification notification = new Notification(
+                42L, 1L, 2L, "user-1", "user-2", new BigDecimal("30.00"), occurredAt);
+        ReflectionTestUtils.setField(notification, "id", 5L);
+        NotificationRead existingRead = new NotificationRead(5L, "user-1", readAt);
+        NotificationReadId readId = new NotificationReadId(5L, "user-1");
+        when(notificationRepository.findById(5L)).thenReturn(Optional.of(notification));
+        when(currentUser.subject()).thenReturn("user-1");
+        when(notificationReadRepository.findById(readId))
+                .thenReturn(Optional.empty(), Optional.of(existingRead));
+        when(notificationReadRepository.save(any(NotificationRead.class)))
+                .thenAnswer(invocation -> new NotificationRead(5L, "user-1", readAt));
+
+        NotificationResponse first = notificationService.markRead(5L);
+        NotificationResponse second = notificationService.markRead(5L);
+
+        assertNotNull(first.readAt());
+        assertEquals(first.readAt(), second.readAt());
+        verify(notificationReadRepository).save(any(NotificationRead.class));
+    }
+
+    @Test
+    void shouldRejectMarkingSomeoneElsesNotificationAsRead() {
+        Notification notification = new Notification(
+                42L, 1L, 2L, "user-1", "user-2", new BigDecimal("30.00"), Instant.now());
+        ReflectionTestUtils.setField(notification, "id", 5L);
+        when(notificationRepository.findById(5L)).thenReturn(Optional.of(notification));
+        when(currentUser.subject()).thenReturn("user-3");
+
+        assertThrows(NotificationForbiddenException.class, () -> notificationService.markRead(5L));
+        verify(notificationReadRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldReturnNotFoundForUnknownNotification() {
+        when(notificationRepository.findById(999L)).thenReturn(Optional.empty());
+        when(currentUser.subject()).thenReturn("user-1");
+
+        assertThrows(NotificationNotFoundException.class, () -> notificationService.markRead(999L));
     }
 
     @Test

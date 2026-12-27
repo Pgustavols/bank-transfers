@@ -1,6 +1,9 @@
 package com.minibanco.notification;
 
+import com.minibanco.notification.domain.Notification;
+import com.minibanco.notification.domain.NotificationRead;
 import com.minibanco.notification.event.TransferCompletedEvent;
+import com.minibanco.notification.repository.NotificationReadRepository;
 import com.minibanco.notification.repository.NotificationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,6 +17,7 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
@@ -32,7 +36,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -62,22 +68,26 @@ class NotificationFlowIntegrationTest {
 
     private final KafkaTemplate<String, TransferCompletedEvent> kafkaTemplate;
     private final NotificationRepository notificationRepository;
+    private final NotificationReadRepository notificationReadRepository;
     private final MockMvc mockMvc;
     private final DltTestListener dltTestListener;
 
     NotificationFlowIntegrationTest(
             KafkaTemplate<String, TransferCompletedEvent> kafkaTemplate,
             NotificationRepository notificationRepository,
+            NotificationReadRepository notificationReadRepository,
             MockMvc mockMvc,
             DltTestListener dltTestListener) {
         this.kafkaTemplate = kafkaTemplate;
         this.notificationRepository = notificationRepository;
+        this.notificationReadRepository = notificationReadRepository;
         this.mockMvc = mockMvc;
         this.dltTestListener = dltTestListener;
     }
 
     @BeforeEach
     void setUp() {
+        notificationReadRepository.deleteAll();
         notificationRepository.deleteAll();
         dltTestListener.clear();
     }
@@ -105,9 +115,66 @@ class NotificationFlowIntegrationTest {
     }
 
     @Test
+    void shouldMarkNotificationAsReadIdempotentlyOnlyForOwner() throws Exception {
+        Notification notification = notificationRepository.save(new Notification(
+                61L, 1L, 2L, "owner-a", "owner-b", new BigDecimal("20.00"), Instant.now()));
+        Long id = notification.getId();
+
+        MvcResult first = mockMvc.perform(patch("/notifications/{id}/read", id)
+                        .with(jwt().jwt(token -> token.subject("owner-a"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String firstReadAt = first.getResponse().getContentAsString();
+        String readAtValue = firstReadAt.replaceAll(".*\"readAt\":\"([^\"]+)\".*", "$1");
+        assertTrue(firstReadAt.contains("\"readAt\":\"" + readAtValue + "\""));
+
+        MvcResult second = mockMvc.perform(patch("/notifications/{id}/read", id)
+                        .with(jwt().jwt(token -> token.subject("owner-a"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.readAt").value(readAtValue))
+                .andReturn();
+        assertNotNull(second.getResponse().getContentAsString());
+
+        mockMvc.perform(get("/notifications")
+                        .with(jwt().jwt(token -> token.subject("owner-b"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(id))
+                .andExpect(jsonPath("$[0].readAt").doesNotExist());
+
+        mockMvc.perform(patch("/notifications/{id}/read", id)
+                        .with(jwt().jwt(token -> token.subject("owner-b"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.readAt").isNotEmpty());
+
+        mockMvc.perform(patch("/notifications/{id}/read", id)
+                        .with(jwt().jwt(token -> token.subject("owner-a"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.readAt").value(readAtValue));
+
+        mockMvc.perform(patch("/notifications/{id}/read", id)
+                        .with(jwt().jwt(token -> token.subject("someone-else"))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(patch("/notifications/{id}/read", 999999L)
+                        .with(jwt().jwt(token -> token.subject("owner-a"))))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void shouldRequireTokenToReadNotifications() throws Exception {
         mockMvc.perform(get("/notifications"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void shouldOpenNotificationStreamOnlyForAuthenticatedUser() throws Exception {
+        mockMvc.perform(get("/notifications/stream"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/notifications/stream")
+                        .with(jwt().jwt(token -> token.subject("owner-a"))))
+                .andExpect(status().isOk())
+                .andExpect(request().asyncStarted());
     }
 
     @Test
