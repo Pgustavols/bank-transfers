@@ -1,5 +1,9 @@
 # ADR 0011 — Cadastro self-service, conta única e diretório de destinos
 
+> **Nota (ADR 0015):** o diretório público `GET /accounts/directory` foi
+> removido e substituído pela busca pontual por chave (`GET /accounts/lookup`).
+> O cadastro self-service e a conta única continuam valendo.
+
 ## Contexto
 
 Até a Etapa 15, qualquer usuário autenticado podia criar quantas contas

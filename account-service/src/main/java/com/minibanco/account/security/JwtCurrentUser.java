@@ -6,6 +6,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 
+import java.util.Optional;
+
 /**
  * Le os dados do JWT que o resource server ja validou.
  *
@@ -53,6 +55,27 @@ public class JwtCurrentUser implements CurrentUser {
             }
         }
         return authentication.getName();
+    }
+
+    /**
+     * Prefere o claim {@code email} (unico no Keycloak) e cai para
+     * {@code preferred_username} quando o token nao traz e-mail. O valor e
+     * normalizado para a busca pontual por chave ser previsivel.
+     */
+    @Override
+    public Optional<String> transferKey() {
+        Authentication authentication = authenticated();
+        if (authentication instanceof JwtAuthenticationToken jwtAuthentication) {
+            String email = claim(jwtAuthentication, "email");
+            if (email != null) {
+                return Optional.ofNullable(Account.normalizeTransferKey(email));
+            }
+            String preferredUsername = claim(jwtAuthentication, "preferred_username");
+            if (preferredUsername != null) {
+                return Optional.ofNullable(Account.normalizeTransferKey(preferredUsername));
+            }
+        }
+        return Optional.empty();
     }
 
     private static Authentication authenticated() {

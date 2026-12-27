@@ -7,7 +7,6 @@ import {
   CashAction,
   NexoMovement,
   NexoNotice,
-  NexoRecipient,
   NexoShellComponent,
   NexoTransfer,
 } from '../nexo/nexo-shell.component';
@@ -36,7 +35,6 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
         [name]="acc.holderName"
         [accountNumber]="acc.id.toString()"
         [balanceCents]="toCents(acc.balance)"
-        [recipients]="recipients()"
         [movements]="movements()"
         [notices]="notices()"
         [pending]="pending()"
@@ -85,7 +83,6 @@ export class DashboardPage implements OnInit {
   protected readonly auth = inject(AuthService);
 
   protected readonly account = signal<Account | null>(null);
-  protected readonly recipients = signal<NexoRecipient[]>([]);
   protected readonly movements = signal<NexoMovement[]>([]);
   protected readonly notices = signal<NexoNotice[]>([]);
   protected readonly pending = signal(false);
@@ -105,22 +102,12 @@ export class DashboardPage implements OnInit {
       next: (account) => {
         this.account.set(account);
         this.loading.set(false);
-        this.loadRecipients();
         this.loadMovements(account.id);
       },
       error: (e) => {
         this.loading.set(false);
         this.fatalError.set(describeError(e));
       },
-    });
-  }
-
-  protected loadRecipients(): void {
-    this.accountsService.directory().subscribe({
-      next: (entries) => this.recipients.set(
-        entries.map((entry) => ({ id: entry.id, name: entry.holderName })),
-      ),
-      error: (e) => this.apiError.set(describeError(e)),
     });
   }
 

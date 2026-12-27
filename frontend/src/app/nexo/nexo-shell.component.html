@@ -229,10 +229,10 @@
                     <span>R$</span>
                     <input id="cash-amount" formControlName="amount" inputmode="decimal"
                            placeholder="0,00"
-                           (input)="onAmountInput(cashForm.controls.amount, $event); validationError = ''">
+                           (input)="onAmountInput(cashForm.controls.amount, $event); clearValidationError()">
                   </div>
-                  @if (validationError) {
-                    <p class="field-error" role="alert">{{ validationError }}</p>
+                  @if (validationError()) {
+                    <p class="field-error" role="alert">{{ validationError() }}</p>
                   }
                   <div class="form-actions">
                     <button class="primary" type="submit" [disabled]="pending">
@@ -290,21 +290,21 @@
           <section class="page-heading">
             <p class="eyebrow">Movimentar dinheiro</p>
             <h1>Transferência</h1>
-            <p class="subtitle">Escolha o destinatário e informe quanto deseja enviar.</p>
+            <p class="subtitle">Informe o e-mail ou usuário do destinatário e quanto deseja enviar.</p>
           </section>
 
           <div class="transfer-grid">
             <section class="panel transfer-panel">
               <ol class="steps" aria-label="Etapas da transferência">
-                <li [class.active]="!review" [attr.aria-current]="!review ? 'step' : null">
+                <li [class.active]="!review()" [attr.aria-current]="!review() ? 'step' : null">
                   <span class="step-number">1</span> Dados
                 </li>
-                <li [class.active]="!!review" [attr.aria-current]="review ? 'step' : null">
+                <li [class.active]="!!review()" [attr.aria-current]="review() ? 'step' : null">
                   <span class="step-number">2</span> Revisão
                 </li>
               </ol>
 
-              @if (review; as details) {
+              @if (review(); as details) {
                 <div class="review">
                   <h2>Revise sua transferência</h2>
                   <dl class="review-list">
@@ -314,7 +314,7 @@
                         <span class="avatar" aria-hidden="true">{{ initialsOf(details.recipient.name) }}</span>
                         <span>
                           <strong>{{ details.recipient.name }}</strong>
-                          <small>Conta final {{ accountSuffix(details.recipient.id) }}</small>
+                          <small>{{ details.key }} · Conta final {{ accountSuffix(details.recipient.id) }}</small>
                         </span>
                       </dd>
                     </div>
@@ -338,26 +338,16 @@
                 </div>
               } @else {
                 <form class="transfer-form" [formGroup]="transferForm" (ngSubmit)="reviewTransfer()">
-                  <fieldset (change)="validationError = ''">
-                    <legend>Para quem você quer transferir?</legend>
-                    <p class="field-hint">Escolha uma conta Nexo cadastrada.</p>
-
-                    <div class="recipients">
-                      @for (recipient of recipients; track recipient.id) {
-                        <label class="recipient"
-                               [class.selected]="transferForm.controls.recipientId.value === recipient.id">
-                          <span class="avatar" aria-hidden="true">{{ initialsOf(recipient.name) }}</span>
-                          <span class="recipient-copy">
-                            <strong>{{ recipient.name }}</strong>
-                            <small>Conta final {{ accountSuffix(recipient.id) }}</small>
-                          </span>
-                          <input type="radio" formControlName="recipientId" [value]="recipient.id">
-                        </label>
-                      } @empty {
-                        <p class="field-hint">Nenhuma conta de destino disponível.</p>
-                      }
-                    </div>
-                  </fieldset>
+                  <div class="field">
+                    <label for="transfer-recipient-key">E-mail ou usuário do destinatário</label>
+                    <input id="transfer-recipient-key" type="text" formControlName="recipientKey"
+                           autocomplete="off" autocapitalize="none" spellcheck="false"
+                           placeholder="nome@exemplo.com ou usuário"
+                           (input)="clearValidationError()">
+                    <p class="field-hint">
+                      Informe a chave cadastrada na Nexo. Vamos confirmar o titular antes de transferir.
+                    </p>
+                  </div>
 
                   <div class="field">
                     <label for="transfer-amount">Valor</label>
@@ -365,15 +355,17 @@
                       <span>R$</span>
                       <input id="transfer-amount" formControlName="amount" inputmode="decimal"
                              placeholder="0,00"
-                             (input)="onAmountInput(transferForm.controls.amount, $event); validationError = ''">
+                             (input)="onAmountInput(transferForm.controls.amount, $event); clearValidationError()">
                     </div>
-                    @if (validationError) {
-                      <p class="field-error" role="alert">{{ validationError }}</p>
-                    }
                   </div>
 
-                  <button type="submit" class="primary review-button" [disabled]="!recipients.length">
-                    Revisar transferência
+                  @if (validationError()) {
+                    <p class="field-error transfer-error" role="alert">{{ validationError() }}</p>
+                  }
+
+                  <button type="submit" class="primary review-button"
+                          [disabled]="lookupPending() || pending">
+                    {{ lookupPending() ? 'Buscando destinatário…' : 'Revisar transferência' }}
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
                          stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M5 12h14m0 0-5-5m5 5-5 5" />

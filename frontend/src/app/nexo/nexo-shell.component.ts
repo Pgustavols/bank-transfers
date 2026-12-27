@@ -1,6 +1,8 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
+import { Component, EventEmitter, Input, Output, inject, signal } from '@angular/core';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
+import { AccountsService } from '../accounts/accounts.service';
+import { describeError } from '../core/problem-detail';
 
 const amountFormatter = new Intl.NumberFormat('pt-BR', {
   minimumFractionDigits: 2,
@@ -10,10 +12,16 @@ const amountFormatter = new Intl.NumberFormat('pt-BR', {
 type View = 'conta' | 'transferencia' | 'notificacoes';
 export type CashAction = 'deposit' | 'withdraw';
 
-/** Destino do diretorio de contas: so id e nome do titular. */
+/** Destinatario resolvido pela busca por chave: so id e nome do titular. */
 export interface NexoRecipient {
   id: number;
   name: string;
+}
+
+interface TransferReview {
+  recipient: NexoRecipient;
+  key: string;
+  cents: number;
 }
 
 export interface NexoNotice {
@@ -45,11 +53,11 @@ export interface NexoTransfer {
 })
 export class NexoShellComponent {
   private readonly fb = inject(FormBuilder).nonNullable;
+  private readonly accounts = inject(AccountsService);
 
   @Input({ required: true }) name = '';
   @Input({ required: true }) accountNumber = '';
   @Input({ required: true }) balanceCents = 0;
-  @Input() recipients: NexoRecipient[] = [];
   @Input() movements: NexoMovement[] = [];
   @Input() notices: NexoNotice[] = [];
   @Input() pending = false;
@@ -70,12 +78,14 @@ export class NexoShellComponent {
 
   view: View = 'conta';
   cashAction: CashAction | null = null;
-  review: { recipient: NexoRecipient; cents: number } | null = null;
-  validationError = '';
+  readonly review = signal<TransferReview | null>(null);
+  readonly validationError = signal('');
+  readonly lookupPending = signal(false);
   showBalance = true;
+  private lookupSequence = 0;
 
   readonly transferForm = this.fb.group({
-    recipientId: this.fb.control<number | null>(null, Validators.required),
+    recipientKey: ['', Validators.required],
     amount: ['', Validators.required],
   });
   readonly cashForm = this.fb.group({
@@ -122,12 +132,17 @@ export class NexoShellComponent {
     input.value = formatted;
   }
 
+  clearValidationError(): void {
+    this.validationError.set('');
+  }
+
   open(view: View): void {
     if (this.pending) return;
     this.view = view;
-    this.review = null;
+    this.cancelLookup();
+    this.review.set(null);
     this.cashAction = null;
-    this.validationError = '';
+    this.validationError.set('');
     this.viewChanged.emit();
     if (view === 'notificacoes') this.notificationsOpened.emit();
   }
@@ -135,50 +150,70 @@ export class NexoShellComponent {
   openCash(action: CashAction): void {
     this.cashAction = this.cashAction === action ? null : action;
     this.cashForm.reset({ amount: '' });
-    this.validationError = '';
+    this.validationError.set('');
   }
 
   closeCash(): void {
     if (this.pending) return;
     this.cashAction = null;
-    this.validationError = '';
+    this.validationError.set('');
     this.cashForm.reset({ amount: '' });
   }
 
   backToEdit(): void {
     if (this.pending) return;
-    this.review = null;
-    this.validationError = '';
+    this.cancelLookup();
+    this.review.set(null);
+    this.validationError.set('');
   }
 
   reviewTransfer(): void {
-    this.validationError = '';
-    const { recipientId, amount } = this.transferForm.getRawValue();
-    const recipient = this.recipients.find((item) => item.id === recipientId);
+    if (this.pending || this.lookupPending()) return;
+    this.validationError.set('');
 
-    if (!recipient) {
-      this.validationError = 'Escolha o destinatário.';
+    const { recipientKey, amount } = this.transferForm.getRawValue();
+    const key = recipientKey.trim();
+    if (!key) {
+      this.validationError.set('Informe o e-mail ou usuário do destinatário.');
       return;
     }
 
     const cents = this.parseCents(amount);
     if (cents === null) {
-      this.validationError = 'Informe um valor válido, como 150,00.';
+      this.validationError.set('Informe um valor válido, como 150,00.');
       return;
     }
     if (cents > this.balanceCents) {
-      this.validationError = 'O valor é maior que o saldo disponível.';
+      this.validationError.set('O valor é maior que o saldo disponível.');
       return;
     }
 
-    this.review = { recipient, cents };
+    const sequence = ++this.lookupSequence;
+    this.lookupPending.set(true);
+    this.accounts.lookup(key).subscribe({
+      next: (result) => {
+        if (sequence !== this.lookupSequence) return;
+        this.lookupPending.set(false);
+        this.review.set({
+          recipient: { id: result.id, name: result.holderName },
+          key,
+          cents,
+        });
+      },
+      error: (e) => {
+        if (sequence !== this.lookupSequence) return;
+        this.lookupPending.set(false);
+        this.validationError.set(describeError(e));
+      },
+    });
   }
 
   confirmTransfer(): void {
-    if (!this.review || this.pending) return;
+    const details = this.review();
+    if (!details || this.pending || this.lookupPending()) return;
     this.transferRequested.emit({
-      recipientId: this.review.recipient.id,
-      amount: this.decimal(this.review.cents),
+      recipientId: details.recipient.id,
+      amount: this.decimal(details.cents),
     });
   }
 
@@ -188,15 +223,15 @@ export class NexoShellComponent {
     const cents = this.parseCents(amount);
 
     if (cents === null) {
-      this.validationError = 'Informe um valor válido, como 150,00.';
+      this.validationError.set('Informe um valor válido, como 150,00.');
       return;
     }
     if (this.cashAction === 'withdraw' && cents > this.balanceCents) {
-      this.validationError = 'O valor é maior que o saldo disponível.';
+      this.validationError.set('O valor é maior que o saldo disponível.');
       return;
     }
 
-    this.validationError = '';
+    this.validationError.set('');
     this.cashRequested.emit({
       action: this.cashAction,
       amount: this.decimal(cents),
@@ -206,10 +241,16 @@ export class NexoShellComponent {
   // Chame apenas após o back-end confirmar a transferência.
   // Não usa open() porque o input pending ainda pode estar true neste tick.
   finishTransfer(): void {
-    this.review = null;
-    this.transferForm.reset();
+    this.cancelLookup();
+    this.review.set(null);
+    this.transferForm.reset({ recipientKey: '', amount: '' });
     this.view = 'conta';
-    this.validationError = '';
+    this.validationError.set('');
+  }
+
+  private cancelLookup(): void {
+    this.lookupSequence++;
+    this.lookupPending.set(false);
   }
 
   // Chame apenas após o back-end confirmar o depósito ou o saque.

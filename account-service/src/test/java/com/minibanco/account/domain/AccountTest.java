@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class AccountTest {
@@ -78,5 +79,34 @@ class AccountTest {
 
         assertEquals(true, account.isOwnedBy("user-1"));
         assertEquals(false, account.isOwnedBy("user-2"));
+    }
+
+    @Test
+    void shouldNormalizeTransferKeyByTrimmingAndLowercasing() {
+        assertEquals("maria@example.com", Account.normalizeTransferKey("  Maria@Example.COM  "));
+        assertEquals("maria_silva", Account.normalizeTransferKey("Maria_Silva"));
+        assertNull(Account.normalizeTransferKey(null));
+        assertNull(Account.normalizeTransferKey("   "));
+    }
+
+    @Test
+    void shouldStoreNormalizedTransferKeyAndKeepExistingOnBackfill() {
+        Account account = new Account("Paulo Gustavo", "user-1", " Paulo@Example.com ");
+
+        assertEquals("paulo@example.com", account.getTransferKey());
+
+        account.assignTransferKeyIfAbsent("outra@example.com");
+
+        assertEquals("paulo@example.com", account.getTransferKey());
+    }
+
+    @Test
+    void shouldAssignTransferKeyWhenAbsent() {
+        Account account = new Account("Paulo Gustavo", "user-1");
+
+        assertNull(account.getTransferKey());
+        account.assignTransferKeyIfAbsent("Paulo@Example.com");
+
+        assertEquals("paulo@example.com", account.getTransferKey());
     }
 }

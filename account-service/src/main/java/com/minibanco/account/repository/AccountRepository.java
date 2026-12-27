@@ -4,8 +4,6 @@ import com.minibanco.account.domain.Account;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -34,16 +32,6 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Account> findFirstByOwnerSubjectOrderByIdAsc(String ownerSubject);
 
-    /**
-     * Contas de outros usuarios ativos para o seletor de destino.
-     * Exclui contas legadas {@code unassigned} da migration V4 para evitar
-     * transferencias para contas sem titular valido.
-     */
-    @Query("""
-            SELECT a FROM Account a
-            WHERE a.ownerSubject <> :ownerSubject
-              AND a.ownerSubject <> 'unassigned'
-            ORDER BY a.holderName ASC
-            """)
-    List<Account> findDirectoryAccounts(@Param("ownerSubject") String ownerSubject);
+    /** Busca pontual de destinatario pela chave normalizada (e-mail ou username). */
+    Optional<Account> findByTransferKey(String transferKey);
 }

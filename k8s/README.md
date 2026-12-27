@@ -128,8 +128,9 @@ curl -X POST http://localhost:8080/transfers \
   -H "Content-Type: application/json" \
   -d '{"fromAccountId":1,"toAccountId":2,"amount":100.00}'
 
-# diretório de destinos visto pelo usuário A (só id + titular)
-curl http://localhost:8080/accounts/directory -H "Authorization: Bearer $TOKEN_A"
+# busca pontual de destinatário pela chave (e-mail ou username; só id + titular)
+curl "http://localhost:8080/accounts/lookup?key=maria@exemplo.com" \
+  -H "Authorization: Bearer $TOKEN_A"
 
 curl http://localhost:8081/notifications -H "Authorization: Bearer $TOKEN_A"
 ```

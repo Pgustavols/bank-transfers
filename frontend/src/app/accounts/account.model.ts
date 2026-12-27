@@ -6,8 +6,8 @@ export interface Account {
   createdAt: string;
 }
 
-/** Item do diretorio de outras contas, usado no seletor de destino. */
-export interface AccountDirectoryEntry {
+/** Destinatario retornado pela busca pontual por chave (id + titular). */
+export interface AccountLookupResult {
   id: number;
   holderName: string;
 }

@@ -1,6 +1,6 @@
 package com.minibanco.account.service;
 
-import com.minibanco.account.api.dto.AccountDirectoryEntry;
+import com.minibanco.account.api.dto.AccountLookupResponse;
 import com.minibanco.account.api.dto.AccountResponse;
 import com.minibanco.account.api.dto.MovementResponse;
 import com.minibanco.account.cache.AccountCache;
@@ -9,11 +9,15 @@ import com.minibanco.account.domain.AccountMovement;
 import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InsufficientFundsException;
+import com.minibanco.account.exception.InvalidTransferException;
+import com.minibanco.account.exception.InvalidTransferKeyException;
+import com.minibanco.account.exception.RecipientNotFoundException;
 import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.security.CurrentUser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -88,6 +92,36 @@ class AccountServiceTest {
         AccountResponse response = accountService.openForCurrentUser();
 
         assertEquals(OWNER, response.ownerSubject());
+        verify(accountRepository, never()).save(any(Account.class));
+    }
+
+    @Test
+    void shouldOpenAccountWithTransferKeyFromToken() {
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(currentUser.displayName()).thenReturn("Paulo Gustavo");
+        when(currentUser.transferKey()).thenReturn(Optional.of("paulo@example.com"));
+        when(accountRepository.findFirstByOwnerSubjectOrderByIdAsc(OWNER)).thenReturn(Optional.empty());
+        when(accountRepository.save(any(Account.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        accountService.openForCurrentUser();
+
+        ArgumentCaptor<Account> saved = ArgumentCaptor.forClass(Account.class);
+        verify(accountRepository).save(saved.capture());
+        assertEquals("paulo@example.com", saved.getValue().getTransferKey());
+    }
+
+    @Test
+    void shouldBackfillTransferKeyOnExistingAccountWhenMissing() {
+        Account existing = new Account("Paulo Gustavo", OWNER);
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(currentUser.transferKey()).thenReturn(Optional.of("paulo@example.com"));
+        when(accountRepository.findFirstByOwnerSubjectOrderByIdAsc(OWNER))
+                .thenReturn(Optional.of(existing));
+
+        accountService.openForCurrentUser();
+
+        assertEquals("paulo@example.com", existing.getTransferKey());
         verify(accountRepository, never()).save(any(Account.class));
     }
 
@@ -182,15 +216,45 @@ class AccountServiceTest {
     }
 
     @Test
-    void shouldListOtherAccountsInDirectoryWithoutOwnAccount() {
+    void shouldLookupRecipientByNormalizedTransferKey() {
+        Account target = new Account("Maria Silva", "user-2", "maria@example.com");
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "id", 2L);
+        when(accountRepository.findByTransferKey("maria@example.com"))
+                .thenReturn(Optional.of(target));
         when(currentUser.subject()).thenReturn(OWNER);
-        when(accountRepository.findDirectoryAccounts(OWNER))
-                .thenReturn(List.of(new Account("Maria Silva", "user-2")));
 
-        List<AccountDirectoryEntry> directory = accountService.directory();
+        AccountLookupResponse response = accountService.lookupByKey("  MARIA@Example.COM  ");
 
-        assertEquals(1, directory.size());
-        assertEquals("Maria Silva", directory.getFirst().holderName());
+        assertEquals(2L, response.id());
+        assertEquals("Maria Silva", response.holderName());
+        verify(accountRepository).findByTransferKey("maria@example.com");
+    }
+
+    @Test
+    void shouldThrowNotFoundWhenLookupKeyDoesNotMatchAnyAccount() {
+        when(accountRepository.findByTransferKey("missing@example.com"))
+                .thenReturn(Optional.empty());
+
+        assertThrows(RecipientNotFoundException.class,
+                () -> accountService.lookupByKey("missing@example.com"));
+    }
+
+    @Test
+    void shouldRejectLookupOfOwnAccount() {
+        Account own = new Account("Paulo Gustavo", OWNER, "paulo@example.com");
+        when(accountRepository.findByTransferKey("paulo@example.com"))
+                .thenReturn(Optional.of(own));
+        when(currentUser.subject()).thenReturn(OWNER);
+
+        assertThrows(InvalidTransferException.class,
+                () -> accountService.lookupByKey("paulo@example.com"));
+    }
+
+    @Test
+    void shouldRejectBlankLookupKey() {
+        assertThrows(InvalidTransferKeyException.class,
+                () -> accountService.lookupByKey("   "));
+        verifyNoInteractions(accountRepository);
     }
 
     @Test

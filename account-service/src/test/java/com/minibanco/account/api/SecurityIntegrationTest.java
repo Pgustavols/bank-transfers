@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
@@ -206,22 +207,93 @@ class SecurityIntegrationTest {
     }
 
     @Test
-    void shouldListOtherAccountsInDirectoryWithoutBalanceOrOwner() throws Exception {
-        long ownerId = createAccount(OWNER, "Paulo Gustavo");
-        long otherId = createAccount(OTHER, "Maria Silva");
+    void shouldLookupRecipientByKeyWithoutExposingBalanceOrOwner() throws Exception {
+        createAccount(OWNER, "Paulo Gustavo", "paulo@example.com");
+        long otherId = createAccount(OTHER, "Maria Silva", "Maria@Example.com");
 
-        MvcResult result = mockMvc.perform(get("/accounts/directory")
+        // A chave e normalizada (minusculas, sem espacos) e persistida na criacao.
+        assertEquals("maria@example.com",
+                accountRepository.findById(otherId).orElseThrow().getTransferKey());
+
+        MvcResult result = mockMvc.perform(get("/accounts/lookup")
+                        .param("key", "  MARIA@example.COM  ")
                         .with(tokenFor(OWNER)))
                 .andExpect(status().isOk())
                 .andReturn();
 
-        JsonNode directory = jsonMapper.readTree(result.getResponse().getContentAsByteArray());
-        assertEquals(1, directory.size());
-        assertEquals(otherId, directory.get(0).get("id").asLong());
-        assertEquals("Maria Silva", directory.get(0).get("holderName").asString());
-        assertEquals(false, directory.get(0).has("balance"));
-        assertEquals(false, directory.get(0).has("ownerSubject"));
-        assertEquals(ownerId, accountRepository.findById(ownerId).orElseThrow().getId());
+        JsonNode body = jsonMapper.readTree(result.getResponse().getContentAsByteArray());
+        assertEquals(2, body.size());
+        assertEquals(otherId, body.get("id").asLong());
+        assertEquals("Maria Silva", body.get("holderName").asString());
+        assertEquals(false, body.has("balance"));
+        assertEquals(false, body.has("ownerSubject"));
+        assertEquals(false, body.has("transferKey"));
+    }
+
+    @Test
+    void shouldReturn404WhenLookupKeyDoesNotExist() throws Exception {
+        createAccount(OWNER, "Paulo Gustavo", "paulo@example.com");
+
+        mockMvc.perform(get("/accounts/lookup")
+                        .param("key", "missing@example.com")
+                        .with(tokenFor(OWNER)))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().string(containsString("Recipient not found")));
+    }
+
+    @Test
+    void shouldReturn422WhenLookingUpOwnAccountByKey() throws Exception {
+        createAccount(OWNER, "Paulo Gustavo", "paulo@example.com");
+
+        mockMvc.perform(get("/accounts/lookup")
+                        .param("key", "PAULO@example.com")
+                        .with(tokenFor(OWNER)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().string(containsString("Invalid transfer")));
+    }
+
+    @Test
+    void shouldReturn400WhenLookupKeyIsBlank() throws Exception {
+        createAccount(OWNER, "Paulo Gustavo", "paulo@example.com");
+
+        mockMvc.perform(get("/accounts/lookup")
+                        .param("key", "   ")
+                        .with(tokenFor(OWNER)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().string(containsString("Invalid transfer key")));
+    }
+
+    @Test
+    void shouldUsePreferredUsernameAsTransferKeyWhenEmailIsMissing() throws Exception {
+        MvcResult result = mockMvc.perform(post("/accounts/me")
+                        .with(jwt().jwt(token -> token.subject(OTHER)
+                                .claim("name", "Maria Silva")
+                                .claim("preferred_username", "Maria.Silva"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        long accountId = jsonMapper.readTree(result.getResponse().getContentAsByteArray())
+                .get("id").asLong();
+
+        assertEquals("maria.silva",
+                accountRepository.findById(accountId).orElseThrow().getTransferKey());
+    }
+
+    @Test
+    void shouldBackfillTransferKeyForExistingAccount() throws Exception {
+        long accountId = createAccount(OWNER, "Paulo Gustavo");
+        assertNull(accountRepository.findById(accountId).orElseThrow().getTransferKey());
+
+        // Simula uma instancia nova (cache vazio) apos o deploy da migration V8.
+        accountCache.clear();
+        mockMvc.perform(post("/accounts/me")
+                        .with(tokenFor(OWNER, "Paulo Gustavo", "paulo@example.com")))
+                .andExpect(status().isOk());
+
+        assertEquals("paulo@example.com",
+                accountRepository.findById(accountId).orElseThrow().getTransferKey());
     }
 
     @Test
@@ -345,8 +417,18 @@ class SecurityIntegrationTest {
     }
 
     private long createAccount(String subject, String holderName) throws Exception {
+        return createAccountWithToken(subject, holderName, tokenFor(subject, holderName));
+    }
+
+    private long createAccount(String subject, String holderName, String email) throws Exception {
+        return createAccountWithToken(subject, holderName, tokenFor(subject, holderName, email));
+    }
+
+    private long createAccountWithToken(String subject,
+                                        String holderName,
+                                        RequestPostProcessor token) throws Exception {
         MvcResult result = mockMvc.perform(post("/accounts/me")
-                        .with(tokenFor(subject, holderName)))
+                        .with(token))
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode body = jsonMapper.readTree(result.getResponse().getContentAsByteArray());
@@ -361,5 +443,9 @@ class SecurityIntegrationTest {
 
     private static RequestPostProcessor tokenFor(String subject, String name) {
         return jwt().jwt(token -> token.subject(subject).claim("name", name));
+    }
+
+    private static RequestPostProcessor tokenFor(String subject, String name, String email) {
+        return jwt().jwt(token -> token.subject(subject).claim("name", name).claim("email", email));
     }
 }

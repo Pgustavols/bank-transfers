@@ -1,5 +1,7 @@
 package com.minibanco.account.security;
 
+import java.util.Optional;
+
 /**
  * Subject ({@code sub}) do usuario autenticado.
  *
@@ -15,4 +17,13 @@ public interface CurrentUser {
      * titular da conta criada automaticamente no primeiro acesso.
      */
     String displayName();
+
+    /**
+     * Chave de transferencia do usuario (claim {@code email} ou, na falta
+     * dele, {@code preferred_username}), normalizada. Vazia quando o token
+     * nao traz nenhuma das duas claims.
+     */
+    default Optional<String> transferKey() {
+        return Optional.empty();
+    }
 }
