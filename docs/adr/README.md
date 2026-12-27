@@ -21,3 +21,6 @@ guardar o **porquê** — o código já mostra o **como**.
 | [0013](0013-notifications-by-owner-and-movements.md) | Notificações filtradas pelo dono e histórico de movimentações | Aceito |
 | [0014](0014-local-cache-caffeine.md) | Cache local de saldo com Caffeine e invalidação nas escritas | Aceito |
 | [0015](0015-transfer-by-key.md) | Transferência por chave (e-mail/username) e busca pontual de destinatário | Aceito |
+| [0016](0016-correlation-id.md) | Correlation ID ponta a ponta (HTTP, outbox, Kafka e logs) | Aceito |
+| [0017](0017-transfer-limits-and-account-status.md) | Limites de transferência configuráveis e status `ACTIVE`/`FROZEN` | Aceito |
+| [0018](0018-ledger-and-reconciliation.md) | Ledger de partidas dobradas imutável e conciliação saldo × ledger | Aceito |

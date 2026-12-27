@@ -95,6 +95,12 @@
       @if (apiError) {
         <p class="error" role="alert">{{ apiError }}</p>
       }
+      @if (isFrozen) {
+        <p class="frozen-banner" role="status">
+          Conta congelada: saques e transferências enviadas estão bloqueados.
+          Depósitos e recebimentos continuam liberados.
+        </p>
+      }
 
       @switch (view) {
         @case ('conta') {
@@ -120,7 +126,17 @@
               </svg>
 
               <div class="balance-top">
-                <span>Saldo disponível</span>
+                <span class="balance-label">
+                  Saldo disponível
+                  <span class="account-pill" [class.frozen]="isFrozen">
+                    {{ isFrozen ? 'Conta congelada' : 'Conta ativa' }}
+                  </span>
+                  @if (ledgerConsistent !== null) {
+                    <span class="account-pill ledger-pill" [class.divergent]="!ledgerConsistent">
+                      {{ ledgerConsistent ? 'Ledger conferido' : 'Divergência no ledger' }}
+                    </span>
+                  }
+                </span>
                 <button type="button" class="eye-button"
                         (click)="showBalance = !showBalance"
                         [attr.aria-label]="showBalance ? 'Ocultar saldo' : 'Mostrar saldo'"
@@ -160,6 +176,11 @@
                   <small>Nexo · #{{ accountNumber }}</small>
                 </span>
               </div>
+
+              <button type="button" class="account-status-button" [class.reactivate]="isFrozen"
+                      [disabled]="pending" (click)="accountStatusToggled.emit()">
+                {{ isFrozen ? 'Reativar conta' : 'Congelar conta' }}
+              </button>
             </section>
 
             <section class="panel actions-panel">
@@ -185,7 +206,8 @@
                   </svg>
                 </button>
 
-                <button type="button" class="quick-action" [disabled]="pending"
+                <button type="button" class="quick-action" [disabled]="pending || isFrozen"
+                        [attr.title]="isFrozen ? 'Conta congelada' : null"
                         (click)="open('transferencia')">
                   <span class="quick-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
@@ -204,7 +226,8 @@
                   </svg>
                 </button>
 
-                <button type="button" class="quick-action" [disabled]="pending"
+                <button type="button" class="quick-action" [disabled]="pending || isFrozen"
+                        [attr.title]="isFrozen ? 'Conta congelada' : null"
                         [attr.aria-expanded]="cashAction === 'withdraw'"
                         (click)="openCash('withdraw')">
                   <span class="quick-icon" aria-hidden="true">
@@ -240,7 +263,8 @@
                     <p class="field-error" role="alert">{{ validationError() }}</p>
                   }
                   <div class="form-actions">
-                    <button class="primary" type="submit" [disabled]="pending">
+                    <button class="primary" type="submit"
+                            [disabled]="pending || (cashAction === 'withdraw' && isFrozen)">
                       {{ pending ? 'Enviando…' : cashAction === 'deposit' ? 'Confirmar depósito' : 'Confirmar saque' }}
                     </button>
                     <button class="secondary" type="button" [disabled]="pending" (click)="closeCash()">
@@ -386,7 +410,8 @@
                     </div>
                   </dl>
                   <div class="form-actions">
-                    <button type="button" class="primary" [disabled]="pending" (click)="confirmTransfer()">
+                    <button type="button" class="primary" [disabled]="pending || isFrozen"
+                            (click)="confirmTransfer()">
                       {{ pending ? 'Confirmando…' : 'Confirmar transferência' }}
                     </button>
                     <button type="button" class="secondary" [disabled]="pending" (click)="backToEdit()">
@@ -422,7 +447,7 @@
                   }
 
                   <button type="submit" class="primary review-button"
-                          [disabled]="lookupPending() || pending">
+                          [disabled]="lookupPending() || pending || isFrozen">
                     {{ lookupPending() ? 'Buscando destinatário…' : 'Revisar transferência' }}
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
                          stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

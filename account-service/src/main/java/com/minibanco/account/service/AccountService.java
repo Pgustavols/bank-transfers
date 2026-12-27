@@ -46,17 +46,20 @@ public class AccountService {
     private final CurrentUser currentUser;
     private final IdempotencyService idempotencyService;
     private final AccountCache accountCache;
+    private final LedgerService ledgerService;
 
     public AccountService(AccountRepository accountRepository,
                           AccountMovementRepository accountMovementRepository,
                           CurrentUser currentUser,
                           IdempotencyService idempotencyService,
-                          AccountCache accountCache) {
+                          AccountCache accountCache,
+                          LedgerService ledgerService) {
         this.accountRepository = accountRepository;
         this.accountMovementRepository = accountMovementRepository;
         this.currentUser = currentUser;
         this.idempotencyService = idempotencyService;
         this.accountCache = accountCache;
+        this.ledgerService = ledgerService;
     }
 
     /**
@@ -101,6 +104,7 @@ public class AccountService {
                     // Entidade gerenciada: o Hibernate detecta a mudanca de saldo no commit.
                     account.credit(amount);
                     accountMovementRepository.save(AccountMovement.deposit(account.getId(), amount));
+                    ledgerService.recordDeposit(account.getId(), amount, Instant.now());
                     return AccountResponse.from(account);
                 });
         // execute() so retorna depois do commit; invalida para a proxima leitura vir do banco.
@@ -118,6 +122,7 @@ public class AccountService {
                     // debit() recusa saldo insuficiente com 422 antes de gravar.
                     account.debit(amount);
                     accountMovementRepository.save(AccountMovement.withdrawal(account.getId(), amount));
+                    ledgerService.recordWithdrawal(account.getId(), amount, Instant.now());
                     return AccountResponse.from(account);
                 });
         accountCache.evict(id);
@@ -184,6 +189,37 @@ public class AccountService {
         PageRequest pageable = PageRequest.of(page, size,
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
         return MovementPageResponse.from(accountMovementRepository.findAll(specification, pageable));
+    }
+
+    /** Congela a conta do usuario autenticado: saques e transferencias enviadas passam a ser recusados. */
+    @Transactional
+    public AccountResponse freeze(Long id) {
+        Account account = findOwnedAccount(id);
+        account.freeze();
+        evictAfterCommit(id);
+        return AccountResponse.from(account);
+    }
+
+    /** Reativa a conta do usuario autenticado, liberando novamente as saidas. */
+    @Transactional
+    public AccountResponse activate(Long id) {
+        Account account = findOwnedAccount(id);
+        account.activate();
+        evictAfterCommit(id);
+        return AccountResponse.from(account);
+    }
+
+    private void evictAfterCommit(Long id) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    accountCache.evict(id);
+                }
+            });
+        } else {
+            accountCache.evict(id);
+        }
     }
 
     @Transactional(readOnly = true)
