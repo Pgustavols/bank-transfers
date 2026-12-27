@@ -165,6 +165,7 @@ class TransferServiceTest {
         assertEquals(TransferCompletedEvent.TOPIC, outboxEvent.getEventType());
         assertEquals(7L, outboxEvent.getAggregateId());
         assertEquals("{\"transferId\":7}", outboxEvent.getPayload());
+        assertNotNull(outboxEvent.getCorrelationId());
         assertFalse(outboxEvent.isPublished());
     }
 

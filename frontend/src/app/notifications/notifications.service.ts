@@ -59,6 +59,7 @@ export class NotificationsService {
             headers: {
               Authorization: `Bearer ${token}`,
               Accept: 'text/event-stream',
+              'X-Correlation-Id': crypto.randomUUID(),
             },
             signal: controller.signal,
           });
