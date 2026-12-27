@@ -254,9 +254,35 @@
 
           <section class="panel movements-panel">
             <header class="panel-head">
-              <h2>Movimentações recentes</h2>
-              <p>Entradas e saídas da sua conta.</p>
+              <h2>Extrato</h2>
+              <p>Entradas e saídas da sua conta, com filtro por tipo e período.</p>
             </header>
+            <div class="movement-filters" role="search" aria-label="Filtrar extrato">
+              <select class="filter-control" aria-label="Tipo de movimentação"
+                      [value]="movementType" (change)="movementType = $any($event.target).value">
+                <option value="">Todos os tipos</option>
+                <option value="DEPOSIT">Depósito</option>
+                <option value="WITHDRAWAL">Saque</option>
+                <option value="TRANSFER_IN">Transferência recebida</option>
+                <option value="TRANSFER_OUT">Transferência enviada</option>
+              </select>
+              <label class="filter-date">
+                <span>De</span>
+                <input type="date" aria-label="Data inicial"
+                       [value]="movementFrom" (change)="movementFrom = $any($event.target).value">
+              </label>
+              <label class="filter-date">
+                <span>Até</span>
+                <input type="date" aria-label="Data final"
+                       [value]="movementTo" (change)="movementTo = $any($event.target).value">
+              </label>
+              <div class="filter-actions">
+                <button type="button" class="filter-apply" [disabled]="movementsLoading"
+                        (click)="applyMovementFilters()">Filtrar</button>
+                <button type="button" class="filter-clear" [disabled]="movementsLoading"
+                        (click)="clearMovementFilters()">Limpar</button>
+              </div>
+            </div>
             <ul class="movements" [attr.aria-busy]="movementsLoading">
               @if (movementsLoading) {
                 @for (row of skeletonRows; track row) {
@@ -296,11 +322,25 @@
                   </li>
                 } @empty {
                   <li class="empty-row">
-                    Nenhuma movimentação ainda. Seus depósitos, saques e transferências aparecerão aqui.
+                    Nenhuma movimentação encontrada para os filtros selecionados.
                   </li>
                 }
               }
             </ul>
+            @if (!movementsLoading && movementTotalElements > 0) {
+              <footer class="movement-pagination">
+                <span>
+                  Página {{ movementPage + 1 }} de {{ movementTotalPages || 1 }}
+                  · {{ movementTotalElements }} {{ movementTotalElements === 1 ? 'lançamento' : 'lançamentos' }}
+                </span>
+                <div class="pagination-actions">
+                  <button type="button" [disabled]="movementPage === 0"
+                          (click)="movementPageChange.emit(movementPage - 1)">Anterior</button>
+                  <button type="button" [disabled]="!movementHasNext"
+                          (click)="movementPageChange.emit(movementPage + 1)">Próxima</button>
+                </div>
+              </footer>
+            }
           </section>
         }
 
@@ -488,3 +528,62 @@
     </main>
   </div>
 </div>
+
+@if (receipt; as r) {
+  <div class="modal-backdrop" (click)="receiptClosed.emit()">
+    <section class="receipt-modal" role="dialog" aria-modal="true"
+             aria-labelledby="receipt-title" (click)="$event.stopPropagation()">
+      <header class="receipt-head">
+        <span class="receipt-check" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+               stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m5 12.5 4.5 4.5L19 7.5" />
+          </svg>
+        </span>
+        <div>
+          <p class="eyebrow">Transferência concluída</p>
+          <h2 id="receipt-title">Comprovante</h2>
+        </div>
+      </header>
+
+      <dl class="receipt-list">
+        <div>
+          <dt>ID da transação</dt>
+          <dd>#{{ r.id }}</dd>
+        </div>
+        <div>
+          <dt>Data e hora</dt>
+          <dd>{{ formatReceiptDate(r.occurredAt) }}</dd>
+        </div>
+        <div>
+          <dt>Valor</dt>
+          <dd class="receipt-amount">{{ r.amountCents / 100 | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</dd>
+        </div>
+        <div>
+          <dt>Pagador</dt>
+          <dd>
+            <strong>{{ r.fromName }}</strong>
+            <small>Conta #{{ r.fromAccountId }}</small>
+          </dd>
+        </div>
+        <div>
+          <dt>Recebedor</dt>
+          <dd>
+            <strong>{{ r.toName }}</strong>
+            <small>Conta #{{ r.toAccountId }}</small>
+          </dd>
+        </div>
+      </dl>
+
+      @if (receiptFeedback()) {
+        <p class="receipt-feedback" role="status">{{ receiptFeedback() }}</p>
+      }
+
+      <footer class="receipt-actions">
+        <button type="button" class="secondary" (click)="copyReceipt()">Copiar</button>
+        <button type="button" class="secondary" (click)="downloadReceipt()">Baixar</button>
+        <button type="button" class="primary" (click)="receiptClosed.emit()">Fechar</button>
+      </footer>
+    </section>
+  </div>
+}

@@ -3,8 +3,9 @@ package com.minibanco.account.api;
 import com.minibanco.account.api.dto.AccountLookupResponse;
 import com.minibanco.account.api.dto.AccountResponse;
 import com.minibanco.account.api.dto.DepositRequest;
-import com.minibanco.account.api.dto.MovementResponse;
+import com.minibanco.account.api.dto.MovementPageResponse;
 import com.minibanco.account.api.dto.WithdrawRequest;
+import com.minibanco.account.domain.MovementType;
 import com.minibanco.account.service.AccountService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -12,6 +13,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -116,18 +119,28 @@ public class AccountController {
         return accountService.lookupByKey(key);
     }
 
-    @Operation(summary = "Movimentacoes recentes da conta",
-            description = "Ultimos depositos, saques e transferencias da conta, "
-                    + "mais recentes primeiro. Apenas o dono da conta pode consultar.")
+    @Operation(summary = "Extrato paginado da conta",
+            description = "Depositos, saques e transferencias da conta, mais recentes "
+                    + "primeiro. Filtros opcionais por tipo e periodo (from/to em ISO-8601). "
+                    + "Apenas o dono da conta pode consultar.")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Movimentacoes da conta"),
+            @ApiResponse(responseCode = "200", description = "Pagina de movimentacoes"),
+            @ApiResponse(responseCode = "400", description = "Filtro, pagina ou tamanho invalido"),
             @ApiResponse(responseCode = "401", description = "Token ausente ou invalido"),
             @ApiResponse(responseCode = "403", description = "Conta de outra pessoa"),
             @ApiResponse(responseCode = "404", description = "Conta inexistente")
     })
     @GetMapping("/{id}/movements")
-    public List<MovementResponse> movements(@PathVariable Long id) {
-        return accountService.movements(id);
+    public MovementPageResponse movements(
+            @PathVariable Long id,
+            @RequestParam(required = false) MovementType type,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return accountService.movements(id, type, from, to, page, size);
     }
 
     @Operation(summary = "Busca uma conta pelo id")

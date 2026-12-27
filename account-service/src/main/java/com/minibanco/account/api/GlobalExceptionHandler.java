@@ -5,6 +5,7 @@ import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.IdempotencyKeyConflictException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidIdempotencyKeyException;
+import com.minibanco.account.exception.InvalidMovementQueryException;
 import com.minibanco.account.exception.InvalidTransferException;
 import com.minibanco.account.exception.InvalidTransferKeyException;
 import com.minibanco.account.exception.RecipientNotFoundException;
@@ -46,6 +47,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
         problem.setTitle("Forbidden");
         problem.setProperty("accountId", ex.getAccountId());
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidMovementQueryException.class)
+    public ProblemDetail handleInvalidMovementQuery(InvalidMovementQueryException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        problem.setTitle("Invalid movement query");
         return problem;
     }
 

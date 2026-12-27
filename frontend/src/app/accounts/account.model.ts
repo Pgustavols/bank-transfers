@@ -23,3 +23,21 @@ export interface AccountMovement {
   counterpartyName: string | null;
   createdAt: string;
 }
+
+/** Pagina do extrato devolvida por GET /accounts/{id}/movements. */
+export interface MovementPage {
+  content: AccountMovement[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  hasNext: boolean;
+}
+
+export interface MovementQuery {
+  page?: number;
+  size?: number;
+  type?: MovementType | '';
+  from?: string;
+  to?: string;
+}
