@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal, viewChild } from '@angular/core';
+﻿import { Component, OnInit, inject, signal, viewChild } from '@angular/core';
 import { Account, AccountMovement } from '../accounts/account.model';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuthService } from '../core/auth.service';
@@ -22,7 +22,55 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
   imports: [NexoShellComponent],
   template: `
     @if (loading()) {
-      <p class="loading">Carregando sua conta…</p>
+      <div class="skeleton-page" role="status" aria-live="polite" aria-busy="true">
+        <span class="sr-only">Carregando sua conta…</span>
+        <aside class="skeleton-sidebar" aria-hidden="true">
+          <div class="skeleton sk-brand"></div>
+          @for (row of skeletonRows; track row) {
+            <div class="skeleton sk-nav"></div>
+          }
+        </aside>
+        <div class="skeleton-workspace" aria-hidden="true">
+          <header class="skeleton-topbar">
+            <div class="skeleton sk-crumb"></div>
+            <div class="skeleton sk-user"></div>
+          </header>
+          <main class="skeleton-main">
+            <div class="skeleton sk-eyebrow"></div>
+            <div class="skeleton sk-title"></div>
+            <div class="skeleton sk-subtitle"></div>
+
+            <div class="skeleton-grid">
+              <section class="skeleton-card sk-balance-card">
+                <div class="skeleton sk-label"></div>
+                <div class="skeleton sk-balance"></div>
+                <div class="skeleton sk-owner"></div>
+              </section>
+              <section class="skeleton-card sk-actions-card">
+                <div class="skeleton sk-label"></div>
+                @for (row of skeletonActions; track row) {
+                  <div class="skeleton sk-action"></div>
+                }
+              </section>
+            </div>
+
+            <section class="skeleton-card sk-movements-card">
+              <div class="skeleton sk-section-title"></div>
+              <div class="skeleton sk-section-subtitle"></div>
+              @for (row of skeletonRows; track row) {
+                <div class="sk-movement-row">
+                  <div class="skeleton sk-movement-icon"></div>
+                  <div class="sk-movement-copy">
+                    <div class="skeleton sk-movement-title"></div>
+                    <div class="skeleton sk-movement-desc"></div>
+                  </div>
+                  <div class="skeleton sk-movement-amount"></div>
+                </div>
+              }
+            </section>
+          </main>
+        </div>
+      </div>
     } @else if (fatalError()) {
       <section class="load-error">
         <p>{{ fatalError() }}</p>
@@ -36,13 +84,16 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
         [accountNumber]="acc.id.toString()"
         [balanceCents]="toCents(acc.balance)"
         [movements]="movements()"
+        [movementsLoading]="movementsLoading()"
         [notices]="notices()"
+        [noticesLoading]="noticesLoading()"
         [pending]="pending()"
         [apiError]="apiError()"
         [operationStatus]="operationStatus()"
         (transferRequested)="onTransfer($event)"
         (cashRequested)="onCash($event)"
         (notificationsOpened)="onNotificationsOpened()"
+        (notificationsRefreshRequested)="onNotificationsRefresh()"
         (viewChanged)="onViewChanged()"
         (logoutRequested)="auth.logout()" />
     }
@@ -55,7 +106,18 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
       color: #142340;
       font: 16px/1.5 system-ui, sans-serif;
     }
-    .loading, .load-error {
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    .load-error {
       margin: 0;
       padding: 48px 24px;
       text-align: center;
@@ -73,6 +135,97 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
       font-weight: 700;
       cursor: pointer;
     }
+    .skeleton-page {
+      display: flex;
+      min-height: 100dvh;
+      background: #f4f7fc;
+    }
+    .skeleton-sidebar {
+      display: flex;
+      flex: 0 0 236px;
+      flex-direction: column;
+      gap: 12px;
+      padding: 26px 16px;
+      border-right: 1px solid #e7edf6;
+      background: #fff;
+    }
+    .skeleton-workspace {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .skeleton-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 72px;
+      padding: 12px 36px;
+      border-bottom: 1px solid #e7edf6;
+      background: #fff;
+    }
+    .skeleton-main {
+      display: grid;
+      gap: 18px;
+      padding: 32px 36px;
+    }
+    .skeleton-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.9fr);
+      gap: 18px;
+    }
+    .skeleton-card {
+      display: grid;
+      gap: 14px;
+      padding: 24px;
+      border: 1px solid #e7edf6;
+      border-radius: 18px;
+      background: #fff;
+    }
+    .sk-brand { width: 120px; height: 30px; margin-bottom: 22px; border-radius: 9px; }
+    .sk-nav { width: 100%; height: 38px; border-radius: 11px; }
+    .sk-crumb { width: 160px; height: 14px; }
+    .sk-user { width: 210px; height: 36px; border-radius: 10px; }
+    .sk-eyebrow { width: 92px; height: 12px; }
+    .sk-title { width: min(340px, 70%); height: 34px; border-radius: 10px; }
+    .sk-subtitle { width: min(460px, 85%); height: 16px; }
+    .sk-label { width: 130px; height: 14px; }
+    .sk-balance { width: 210px; height: 40px; margin-top: 10px; border-radius: 10px; }
+    .sk-owner { width: 180px; height: 34px; margin-top: 22px; border-radius: 10px; }
+    .sk-action { width: 100%; height: 64px; border-radius: 12px; }
+    .sk-section-title { width: 210px; height: 20px; }
+    .sk-section-subtitle { width: 280px; height: 14px; }
+    .sk-movement-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 42px;
+      padding-top: 10px;
+      border-top: 1px solid #eef2f8;
+    }
+    .sk-movement-icon { flex: none; width: 34px; height: 34px; border-radius: 50%; }
+    .sk-movement-copy { display: grid; flex: 1; gap: 7px; }
+    .sk-movement-title { width: 42%; height: 12px; }
+    .sk-movement-desc { width: 28%; height: 10px; }
+    .sk-movement-amount { width: 84px; height: 14px; }
+    .sk-balance-card, .sk-actions-card, .sk-movements-card { min-height: 190px; }
+    .skeleton {
+      background: linear-gradient(90deg, #e9eff8 25%, #f4f7fc 37%, #e9eff8 63%);
+      background-size: 400% 100%;
+      animation: skeleton-shimmer 1.35s ease-in-out infinite;
+    }
+    @keyframes skeleton-shimmer {
+      0% { background-position: 100% 50%; }
+      100% { background-position: 0 50%; }
+    }
+    @media (max-width: 900px) {
+      .skeleton-sidebar { display: none; }
+      .skeleton-grid { grid-template-columns: 1fr; }
+      .skeleton-topbar, .skeleton-main { padding-inline: 20px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .skeleton { animation: none; }
+    }
   `,
 })
 export class DashboardPage implements OnInit {
@@ -85,11 +238,15 @@ export class DashboardPage implements OnInit {
   protected readonly account = signal<Account | null>(null);
   protected readonly movements = signal<NexoMovement[]>([]);
   protected readonly notices = signal<NexoNotice[]>([]);
+  protected readonly movementsLoading = signal(false);
+  protected readonly noticesLoading = signal(false);
   protected readonly pending = signal(false);
   protected readonly apiError = signal('');
   protected readonly operationStatus = signal('');
   protected readonly loading = signal(true);
   protected readonly fatalError = signal('');
+  protected readonly skeletonRows = [1, 2, 3, 4];
+  protected readonly skeletonActions = [1, 2, 3];
 
   ngOnInit(): void {
     this.load();
@@ -112,9 +269,16 @@ export class DashboardPage implements OnInit {
   }
 
   protected loadMovements(accountId: number): void {
+    this.movementsLoading.set(true);
     this.accountsService.movements(accountId).subscribe({
-      next: (items) => this.movements.set(items.map(toMovement)),
-      error: (e) => this.apiError.set(describeError(e)),
+      next: (items) => {
+        this.movements.set(items.map(toMovement));
+        this.movementsLoading.set(false);
+      },
+      error: (e) => {
+        this.movementsLoading.set(false);
+        this.apiError.set(describeError(e));
+      },
     });
   }
 
@@ -124,14 +288,29 @@ export class DashboardPage implements OnInit {
   }
 
   protected onNotificationsOpened(): void {
+    this.loadNotifications();
+  }
+
+  protected onNotificationsRefresh(): void {
+    this.loadNotifications();
+  }
+
+  private loadNotifications(): void {
     const acc = this.account();
     if (!acc) return;
 
     this.apiError.set('');
     this.operationStatus.set('');
+    this.noticesLoading.set(true);
     this.notificationsService.list().subscribe({
-      next: (items) => this.notices.set(items.map((item) => toNotice(item, acc.id))),
-      error: (e) => this.apiError.set(describeError(e)),
+      next: (items) => {
+        this.notices.set(items.map((item) => toNotice(item, acc.id)));
+        this.noticesLoading.set(false);
+      },
+      error: (e) => {
+        this.noticesLoading.set(false);
+        this.apiError.set(describeError(e));
+      },
     });
   }
 

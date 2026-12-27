@@ -59,7 +59,9 @@ export class NexoShellComponent {
   @Input({ required: true }) accountNumber = '';
   @Input({ required: true }) balanceCents = 0;
   @Input() movements: NexoMovement[] = [];
+  @Input() movementsLoading = false;
   @Input() notices: NexoNotice[] = [];
+  @Input() noticesLoading = false;
   @Input() pending = false;
   @Input() apiError = '';
   @Input() operationStatus = '';
@@ -67,8 +69,11 @@ export class NexoShellComponent {
   @Output() transferRequested = new EventEmitter<NexoTransfer>();
   @Output() cashRequested = new EventEmitter<{ action: CashAction; amount: string }>();
   @Output() notificationsOpened = new EventEmitter<void>();
+  @Output() notificationsRefreshRequested = new EventEmitter<void>();
   @Output() logoutRequested = new EventEmitter<void>();
   @Output() viewChanged = new EventEmitter<void>();
+
+  readonly skeletonRows = [1, 2, 3, 4, 5];
 
   readonly views: { id: View; label: string }[] = [
     { id: 'conta', label: 'Minha conta' },

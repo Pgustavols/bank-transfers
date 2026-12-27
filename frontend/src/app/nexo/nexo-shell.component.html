@@ -252,35 +252,48 @@
               <h2>Movimentações recentes</h2>
               <p>Entradas e saídas da sua conta.</p>
             </header>
-            <ul class="movements">
-              @for (movement of movements; track movement.id) {
-                <li class="movement">
-                  <span class="movement-icon" [class.in]="movement.direction === 'in'" aria-hidden="true">
-                    @if (movement.direction === 'in') {
-                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
-                           stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M17 7 7 17M7 17h7M7 17V10" />
-                      </svg>
-                    } @else {
-                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
-                           stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M7 17 17 7M17 7h-7M17 7v7" />
-                      </svg>
-                    }
-                  </span>
-                  <span class="movement-copy">
-                    <strong>{{ movement.title }}</strong>
-                    <small>{{ movement.description }}</small>
-                  </span>
-                  <span class="movement-amount" [class.in]="movement.direction === 'in'">
-                    {{ movement.direction === 'in' ? '+' : '-' }}
-                    {{ movement.amountCents / 100 | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
-                  </span>
-                </li>
-              } @empty {
-                <li class="empty-row">
-                  Nenhuma movimentação ainda. Seus depósitos, saques e transferências aparecerão aqui.
-                </li>
+            <ul class="movements" [attr.aria-busy]="movementsLoading">
+              @if (movementsLoading) {
+                @for (row of skeletonRows; track row) {
+                  <li class="movement skeleton-movement" aria-hidden="true">
+                    <span class="skeleton skeleton-circle"></span>
+                    <span class="movement-copy">
+                      <span class="skeleton skeleton-line long"></span>
+                      <span class="skeleton skeleton-line short"></span>
+                    </span>
+                    <span class="skeleton skeleton-amount"></span>
+                  </li>
+                }
+              } @else {
+                @for (movement of movements; track movement.id) {
+                  <li class="movement">
+                    <span class="movement-icon" [class.in]="movement.direction === 'in'" aria-hidden="true">
+                      @if (movement.direction === 'in') {
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                             stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M17 7 7 17M7 17h7M7 17V10" />
+                        </svg>
+                      } @else {
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                             stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M7 17 17 7M17 7h-7M17 7v7" />
+                        </svg>
+                      }
+                    </span>
+                    <span class="movement-copy">
+                      <strong>{{ movement.title }}</strong>
+                      <small>{{ movement.description }}</small>
+                    </span>
+                    <span class="movement-amount" [class.in]="movement.direction === 'in'">
+                      {{ movement.direction === 'in' ? '+' : '-' }}
+                      {{ movement.amountCents / 100 | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+                    </span>
+                  </li>
+                } @empty {
+                  <li class="empty-row">
+                    Nenhuma movimentação ainda. Seus depósitos, saques e transferências aparecerão aqui.
+                  </li>
+                }
               }
             </ul>
           </section>
@@ -405,26 +418,49 @@
           </section>
 
           <section class="panel notices-panel" aria-label="Avisos de transferência">
-            <h2>Avisos de transferência</h2>
-            <ul class="notices">
-              @for (notice of notices; track notice.id) {
-                <li class="notice">
-                  <span class="notice-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
-                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6Z" />
-                      <path d="M10 19a2 2 0 0 0 4 0" />
-                    </svg>
-                  </span>
-                  <span class="notice-copy">
-                    <strong>{{ notice.title }}</strong>
-                    <small>{{ notice.description }}</small>
-                  </span>
-                </li>
-              } @empty {
-                <li class="empty-row">
-                  Nenhum aviso nesta sessão. As transferências que você confirmar aparecerão aqui.
-                </li>
+            <header class="notices-head">
+              <h2>Avisos de transferência</h2>
+              <button type="button" class="refresh-button" [disabled]="noticesLoading"
+                      (click)="notificationsRefreshRequested.emit()">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+                     stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+                  <path d="M20 4v7h-7" />
+                </svg>
+                {{ noticesLoading ? 'Atualizando…' : 'Atualizar' }}
+              </button>
+            </header>
+            <ul class="notices" [attr.aria-busy]="noticesLoading">
+              @if (noticesLoading) {
+                @for (row of skeletonRows; track row) {
+                  <li class="notice skeleton-notice" aria-hidden="true">
+                    <span class="skeleton skeleton-circle"></span>
+                    <span class="notice-copy">
+                      <span class="skeleton skeleton-line long"></span>
+                      <span class="skeleton skeleton-line short"></span>
+                    </span>
+                  </li>
+                }
+              } @else {
+                @for (notice of notices; track notice.id) {
+                  <li class="notice">
+                    <span class="notice-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                           stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6Z" />
+                        <path d="M10 19a2 2 0 0 0 4 0" />
+                      </svg>
+                    </span>
+                    <span class="notice-copy">
+                      <strong>{{ notice.title }}</strong>
+                      <small>{{ notice.description }}</small>
+                    </span>
+                  </li>
+                } @empty {
+                  <li class="empty-row">
+                    Nenhum aviso nesta sessão. As transferências que você confirmar aparecerão aqui.
+                  </li>
+                }
               }
             </ul>
           </section>
