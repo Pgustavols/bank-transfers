@@ -11,6 +11,7 @@ import com.minibanco.account.event.TransferCompletedEvent;
 import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InvalidTransferException;
+import com.minibanco.account.logging.CorrelationId;
 import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.repository.OutboxEventRepository;
@@ -91,7 +92,8 @@ public class TransferService {
             // se o Kafka cair, reenvia na proxima rodada.
             outboxEventRepository.save(new OutboxEvent(
                     TransferCompletedEvent.TOPIC, transfer.getId(),
-                    serialize(TransferCompletedEvent.from(transfer, from, to))));
+                    serialize(TransferCompletedEvent.from(transfer, from, to)),
+                    CorrelationId.currentOrGenerate()));
             return TransferResponse.from(transfer, from.getHolderName(), to.getHolderName());
         });
         // execute() so retorna depois do commit: as duas contas mudaram de saldo.

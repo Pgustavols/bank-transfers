@@ -167,6 +167,16 @@ class NotificationFlowIntegrationTest {
     }
 
     @Test
+    void shouldEchoCorrelationIdOnHttpResponses() throws Exception {
+        mockMvc.perform(get("/notifications")
+                        .header("X-Correlation-Id", "corr-test-456")
+                        .with(jwt().jwt(token -> token.subject("owner-a"))))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .header().string("X-Correlation-Id", "corr-test-456"));
+    }
+
+    @Test
     void shouldOpenNotificationStreamOnlyForAuthenticatedUser() throws Exception {
         mockMvc.perform(get("/notifications/stream"))
                 .andExpect(status().isUnauthorized());

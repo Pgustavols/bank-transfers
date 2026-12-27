@@ -82,9 +82,11 @@ public class SecurityConfig {
             @Value("${app.cors.allowed-origins}") List<String> allowedOrigins) {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(allowedOrigins);
-        config.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
-        // Authorization leva o JWT; Idempotency-Key e exigida nos POSTs de dinheiro.
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
+        config.setAllowedMethods(List.of("GET", "POST", "PATCH", "OPTIONS"));
+        // Authorization leva o JWT; Idempotency-Key e exigida nos POSTs de dinheiro;
+        // X-Correlation-Id acompanha a requisicao ate o Kafka.
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Correlation-Id"));
+        config.setExposedHeaders(List.of("X-Correlation-Id"));
         config.setMaxAge(Duration.ofHours(1));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);

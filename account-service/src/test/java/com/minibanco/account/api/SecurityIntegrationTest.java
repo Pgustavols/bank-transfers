@@ -386,8 +386,10 @@ class SecurityIntegrationTest {
                 .andExpect(status().isForbidden());
 
         MvcResult ownerResult = mockMvc.perform(get("/accounts/{id}/movements", ownerId)
+                        .header("X-Correlation-Id", "corr-test-123")
                         .with(tokenFor(OWNER)))
                 .andExpect(status().isOk())
+                .andExpect(header().string("X-Correlation-Id", "corr-test-123"))
                 .andReturn();
         JsonNode ownerPage = jsonMapper.readTree(ownerResult.getResponse().getContentAsByteArray());
         JsonNode ownerMovements = ownerPage.get("content");
