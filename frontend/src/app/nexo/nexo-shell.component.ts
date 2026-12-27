@@ -28,6 +28,7 @@ export interface NexoNotice {
   id: string;
   title: string;
   description: string;
+  read: boolean;
 }
 
 export interface NexoMovement {
@@ -62,6 +63,7 @@ export class NexoShellComponent {
   @Input() movementsLoading = false;
   @Input() notices: NexoNotice[] = [];
   @Input() noticesLoading = false;
+  @Input() unreadCount = 0;
   @Input() pending = false;
   @Input() apiError = '';
   @Input() operationStatus = '';
@@ -70,6 +72,7 @@ export class NexoShellComponent {
   @Output() cashRequested = new EventEmitter<{ action: CashAction; amount: string }>();
   @Output() notificationsOpened = new EventEmitter<void>();
   @Output() notificationsRefreshRequested = new EventEmitter<void>();
+  @Output() noticeReadRequested = new EventEmitter<string>();
   @Output() logoutRequested = new EventEmitter<void>();
   @Output() viewChanged = new EventEmitter<void>();
 

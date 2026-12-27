@@ -43,6 +43,11 @@
             }
           </span>
           <span>{{ item.label }}</span>
+          @if (item.id === 'notificacoes' && unreadCount > 0) {
+            <span class="nav-badge" [attr.aria-label]="unreadCount + ' notificações não lidas'">
+              {{ unreadCount > 9 ? '9+' : unreadCount }}
+            </span>
+          }
         </button>
       }
     </nav>
@@ -443,7 +448,7 @@
                 }
               } @else {
                 @for (notice of notices; track notice.id) {
-                  <li class="notice">
+                  <li class="notice" [class.unread]="!notice.read">
                     <span class="notice-icon" aria-hidden="true">
                       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
                            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -452,9 +457,21 @@
                       </svg>
                     </span>
                     <span class="notice-copy">
-                      <strong>{{ notice.title }}</strong>
+                      <strong>
+                        @if (!notice.read) {
+                          <span class="unread-dot" aria-label="Não lida"></span>
+                        }
+                        {{ notice.title }}
+                      </strong>
                       <small>{{ notice.description }}</small>
                     </span>
+                    @if (!notice.read) {
+                      <button type="button" class="mark-read-button"
+                              (click)="noticeReadRequested.emit(notice.id)"
+                              [attr.aria-label]="'Marcar como lida: ' + notice.title">
+                        Marcar como lida
+                      </button>
+                    }
                   </li>
                 } @empty {
                   <li class="empty-row">

@@ -14,7 +14,8 @@ import java.time.Instant;
  * Notificacao registrada a partir de uma transferencia concluida.
  *
  * <p>Guarda os ids, os subjects dos donos e o valor do evento; nao acessa as
- * tabelas do account-service, porque cada servico tem o proprio banco.
+ * tabelas do account-service, porque cada servico tem o proprio banco. O
+ * estado de leitura fica em {@link NotificationRead}, um por usuario.
  */
 @Entity
 @Table(name = "notification")
@@ -99,5 +100,10 @@ public class Notification {
 
     public Instant getReceivedAt() {
         return receivedAt;
+    }
+
+    public boolean belongsTo(String subject) {
+        return subject != null
+                && (subject.equals(fromOwnerSubject) || subject.equals(toOwnerSubject));
     }
 }

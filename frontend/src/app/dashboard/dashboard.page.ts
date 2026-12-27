@@ -1,4 +1,5 @@
-﻿import { Component, OnInit, inject, signal, viewChild } from '@angular/core';
+﻿import { Component, OnDestroy, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { Account, AccountMovement } from '../accounts/account.model';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuthService } from '../core/auth.service';
@@ -87,6 +88,7 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
         [movementsLoading]="movementsLoading()"
         [notices]="notices()"
         [noticesLoading]="noticesLoading()"
+        [unreadCount]="unreadCount()"
         [pending]="pending()"
         [apiError]="apiError()"
         [operationStatus]="operationStatus()"
@@ -94,6 +96,7 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
         (cashRequested)="onCash($event)"
         (notificationsOpened)="onNotificationsOpened()"
         (notificationsRefreshRequested)="onNotificationsRefresh()"
+        (noticeReadRequested)="onNoticeRead($event)"
         (viewChanged)="onViewChanged()"
         (logoutRequested)="auth.logout()" />
     }
@@ -228,7 +231,7 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
     }
   `,
 })
-export class DashboardPage implements OnInit {
+export class DashboardPage implements OnInit, OnDestroy {
   private readonly accountsService = inject(AccountsService);
   private readonly transfersService = inject(TransfersService);
   private readonly notificationsService = inject(NotificationsService);
@@ -238,8 +241,13 @@ export class DashboardPage implements OnInit {
   protected readonly account = signal<Account | null>(null);
   protected readonly movements = signal<NexoMovement[]>([]);
   protected readonly notices = signal<NexoNotice[]>([]);
+  protected readonly unreadCount = computed(
+    () => this.notices().filter((notice) => !notice.read).length,
+  );
   protected readonly movementsLoading = signal(false);
   protected readonly noticesLoading = signal(false);
+  private streamSubscription: Subscription | null = null;
+  private streamStarted = false;
   protected readonly pending = signal(false);
   protected readonly apiError = signal('');
   protected readonly operationStatus = signal('');
@@ -252,6 +260,10 @@ export class DashboardPage implements OnInit {
     this.load();
   }
 
+  ngOnDestroy(): void {
+    this.streamSubscription?.unsubscribe();
+  }
+
   protected load(): void {
     this.loading.set(true);
     this.fatalError.set('');
@@ -260,11 +272,55 @@ export class DashboardPage implements OnInit {
         this.account.set(account);
         this.loading.set(false);
         this.loadMovements(account.id);
+        this.loadNotifications();
+        this.startNotificationStream();
       },
       error: (e) => {
         this.loading.set(false);
         this.fatalError.set(describeError(e));
       },
+    });
+  }
+
+  private startNotificationStream(): void {
+    if (this.streamStarted) {
+      return;
+    }
+    this.streamStarted = true;
+    this.streamSubscription = this.notificationsService.stream().subscribe({
+      next: (notification) => this.onNotificationReceived(notification),
+    });
+  }
+
+  private onNotificationReceived(notification: Notification): void {
+    const acc = this.account();
+    if (!acc) {
+      return;
+    }
+    const incoming = toNotice(notification, acc.id);
+    this.notices.update((items) => {
+      const existing = items.find((item) => item.id === incoming.id);
+      const next = existing?.read ? { ...incoming, read: true } : incoming;
+      return [next, ...items.filter((item) => item.id !== incoming.id)];
+    });
+    if (notification.fromAccountId === acc.id || notification.toAccountId === acc.id) {
+      this.refreshAccount();
+      this.loadMovements(acc.id);
+    }
+  }
+
+  protected onNoticeRead(id: string): void {
+    const numericId = Number(id);
+    if (!Number.isFinite(numericId)) {
+      return;
+    }
+    this.notificationsService.markRead(numericId).subscribe({
+      next: (notification) => {
+        this.notices.update((items) => items.map((item) =>
+          item.id === String(notification.id) ? { ...item, read: true } : item,
+        ));
+      },
+      error: (e) => this.apiError.set(describeError(e)),
     });
   }
 
@@ -456,5 +512,6 @@ function toNotice(notification: Notification, accountId: number): NexoNotice {
     description: incoming
       ? `Da conta #${notification.fromAccountId} · ${when}`
       : `Para a conta #${notification.toAccountId} · ${when}`,
+    read: notification.readAt !== null,
   };
 }
