@@ -1,13 +1,15 @@
 ﻿import { Component, OnDestroy, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { Subscription } from 'rxjs';
-import { Account, AccountMovement } from '../accounts/account.model';
+import { Account, AccountMovement, MovementPage, MovementType } from '../accounts/account.model';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuthService } from '../core/auth.service';
 import { describeError } from '../core/problem-detail';
 import {
   CashAction,
   NexoMovement,
+  NexoMovementFilters,
   NexoNotice,
+  NexoReceipt,
   NexoShellComponent,
   NexoTransfer,
 } from '../nexo/nexo-shell.component';
@@ -86,9 +88,14 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
         [balanceCents]="toCents(acc.balance)"
         [movements]="movements()"
         [movementsLoading]="movementsLoading()"
+        [movementPage]="movementPage()"
+        [movementTotalPages]="movementTotalPages()"
+        [movementTotalElements]="movementTotalElements()"
+        [movementHasNext]="movementHasNext()"
         [notices]="notices()"
         [noticesLoading]="noticesLoading()"
         [unreadCount]="unreadCount()"
+        [receipt]="receipt()"
         [pending]="pending()"
         [apiError]="apiError()"
         [operationStatus]="operationStatus()"
@@ -97,6 +104,9 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
         (notificationsOpened)="onNotificationsOpened()"
         (notificationsRefreshRequested)="onNotificationsRefresh()"
         (noticeReadRequested)="onNoticeRead($event)"
+        (movementFiltersChanged)="onMovementFiltersChanged($event)"
+        (movementPageChange)="onMovementPageChange($event)"
+        (receiptClosed)="receipt.set(null)"
         (viewChanged)="onViewChanged()"
         (logoutRequested)="auth.logout()" />
     }
@@ -240,10 +250,16 @@ export class DashboardPage implements OnInit, OnDestroy {
 
   protected readonly account = signal<Account | null>(null);
   protected readonly movements = signal<NexoMovement[]>([]);
+  protected readonly movementPage = signal(0);
+  protected readonly movementTotalPages = signal(0);
+  protected readonly movementTotalElements = signal(0);
+  protected readonly movementHasNext = signal(false);
+  protected readonly movementFilters = signal<NexoMovementFilters>({ type: '', from: '', to: '' });
   protected readonly notices = signal<NexoNotice[]>([]);
   protected readonly unreadCount = computed(
     () => this.notices().filter((notice) => !notice.read).length,
   );
+  protected readonly receipt = signal<NexoReceipt | null>(null);
   protected readonly movementsLoading = signal(false);
   protected readonly noticesLoading = signal(false);
   private streamSubscription: Subscription | null = null;
@@ -324,11 +340,22 @@ export class DashboardPage implements OnInit, OnDestroy {
     });
   }
 
-  protected loadMovements(accountId: number): void {
+  protected loadMovements(accountId: number, page = this.movementPage()): void {
+    const filters = this.movementFilters();
     this.movementsLoading.set(true);
-    this.accountsService.movements(accountId).subscribe({
-      next: (items) => {
-        this.movements.set(items.map(toMovement));
+    this.accountsService.movements(accountId, {
+      page,
+      size: 10,
+      type: filters.type as MovementType | '',
+      from: startOfDayIso(filters.from),
+      to: endOfDayIso(filters.to),
+    }).subscribe({
+      next: (result: MovementPage) => {
+        this.movements.set(result.content.map(toMovement));
+        this.movementPage.set(result.page);
+        this.movementTotalPages.set(result.totalPages);
+        this.movementTotalElements.set(result.totalElements);
+        this.movementHasNext.set(result.hasNext);
         this.movementsLoading.set(false);
       },
       error: (e) => {
@@ -336,6 +363,22 @@ export class DashboardPage implements OnInit, OnDestroy {
         this.apiError.set(describeError(e));
       },
     });
+  }
+
+  protected onMovementFiltersChanged(filters: NexoMovementFilters): void {
+    this.movementFilters.set(filters);
+    this.apiError.set('');
+    const acc = this.account();
+    if (acc) {
+      this.loadMovements(acc.id, 0);
+    }
+  }
+
+  protected onMovementPageChange(page: number): void {
+    const acc = this.account();
+    if (acc && page >= 0) {
+      this.loadMovements(acc.id, page);
+    }
   }
 
   protected onViewChanged(): void {
@@ -424,14 +467,23 @@ export class DashboardPage implements OnInit, OnDestroy {
     const idempotencyKey = this.pendingTransferKey.key;
 
     this.transfersService.transfer(acc.id, event.recipientId, Number(event.amount), idempotencyKey).subscribe({
-      next: () => {
+      next: (transfer) => {
         this.pendingTransferKey = null;
         this.pending.set(false);
         this.operationStatus.set('Transferência realizada.');
+        this.receipt.set({
+          id: transfer.id,
+          occurredAt: transfer.createdAt,
+          amountCents: Math.round(transfer.amount * 100),
+          fromName: transfer.fromHolderName ?? acc.holderName,
+          fromAccountId: transfer.fromAccountId,
+          toName: transfer.toHolderName ?? `Conta #${transfer.toAccountId}`,
+          toAccountId: transfer.toAccountId,
+        });
         // So sai da revisao depois que o back-end confirmou.
         this.shell()?.finishTransfer();
         this.refreshAccount();
-        this.loadMovements(acc.id);
+        this.loadMovements(acc.id, 0);
       },
       error: (e) => {
         this.pending.set(false);
@@ -455,6 +507,18 @@ export class DashboardPage implements OnInit, OnDestroy {
 function formatDateTime(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '' : dateTime.format(date);
+}
+
+function startOfDayIso(value: string): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+function endOfDayIso(value: string): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(`${value}T23:59:59.999`);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
 function toMovement(movement: AccountMovement): NexoMovement {

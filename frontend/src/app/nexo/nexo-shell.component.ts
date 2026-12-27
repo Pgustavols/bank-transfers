@@ -8,6 +8,16 @@ const amountFormatter = new Intl.NumberFormat('pt-BR', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
+const currencyFormatter = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const dateTimeFormatter = new Intl.DateTimeFormat('pt-BR', {
+  dateStyle: 'short',
+  timeStyle: 'medium',
+});
+
+function formatDateTimeFull(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : dateTimeFormatter.format(date);
+}
 
 type View = 'conta' | 'transferencia' | 'notificacoes';
 export type CashAction = 'deposit' | 'withdraw';
@@ -29,6 +39,22 @@ export interface NexoNotice {
   title: string;
   description: string;
   read: boolean;
+}
+
+export interface NexoMovementFilters {
+  type: string;
+  from: string;
+  to: string;
+}
+
+export interface NexoReceipt {
+  id: number;
+  occurredAt: string;
+  amountCents: number;
+  fromName: string;
+  fromAccountId: number;
+  toName: string;
+  toAccountId: number;
 }
 
 export interface NexoMovement {
@@ -61,9 +87,14 @@ export class NexoShellComponent {
   @Input({ required: true }) balanceCents = 0;
   @Input() movements: NexoMovement[] = [];
   @Input() movementsLoading = false;
+  @Input() movementPage = 0;
+  @Input() movementTotalPages = 0;
+  @Input() movementTotalElements = 0;
+  @Input() movementHasNext = false;
   @Input() notices: NexoNotice[] = [];
   @Input() noticesLoading = false;
   @Input() unreadCount = 0;
+  @Input() receipt: NexoReceipt | null = null;
   @Input() pending = false;
   @Input() apiError = '';
   @Input() operationStatus = '';
@@ -73,6 +104,9 @@ export class NexoShellComponent {
   @Output() notificationsOpened = new EventEmitter<void>();
   @Output() notificationsRefreshRequested = new EventEmitter<void>();
   @Output() noticeReadRequested = new EventEmitter<string>();
+  @Output() movementFiltersChanged = new EventEmitter<NexoMovementFilters>();
+  @Output() movementPageChange = new EventEmitter<number>();
+  @Output() receiptClosed = new EventEmitter<void>();
   @Output() logoutRequested = new EventEmitter<void>();
   @Output() viewChanged = new EventEmitter<void>();
 
@@ -89,7 +123,11 @@ export class NexoShellComponent {
   readonly review = signal<TransferReview | null>(null);
   readonly validationError = signal('');
   readonly lookupPending = signal(false);
+  readonly receiptFeedback = signal('');
   showBalance = true;
+  movementType = '';
+  movementFrom = '';
+  movementTo = '';
   private lookupSequence = 0;
 
   readonly transferForm = this.fb.group({
@@ -142,6 +180,66 @@ export class NexoShellComponent {
 
   clearValidationError(): void {
     this.validationError.set('');
+  }
+
+  applyMovementFilters(): void {
+    this.receiptFeedback.set('');
+    this.movementFiltersChanged.emit({
+      type: this.movementType,
+      from: this.movementFrom,
+      to: this.movementTo,
+    });
+  }
+
+  clearMovementFilters(): void {
+    this.movementType = '';
+    this.movementFrom = '';
+    this.movementTo = '';
+    this.movementFiltersChanged.emit({ type: '', from: '', to: '' });
+  }
+
+  copyReceipt(): void {
+    if (!this.receipt) return;
+    const text = this.receiptText(this.receipt);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text)
+        .then(() => this.receiptFeedback.set('Comprovante copiado.'))
+        .catch(() => this.receiptFeedback.set('Não foi possível copiar neste navegador.'));
+    } else {
+      this.receiptFeedback.set('Cópia não disponível neste navegador.');
+    }
+  }
+
+  downloadReceipt(): void {
+    if (!this.receipt) return;
+    const blob = new Blob([this.receiptText(this.receipt)], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `comprovante-transferencia-${this.receipt.id}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+    this.receiptFeedback.set('Comprovante baixado.');
+  }
+
+  private receiptText(receipt: NexoReceipt): string {
+    const when = formatDateTimeFull(receipt.occurredAt);
+    const amount = currencyFormatter.format(receipt.amountCents / 100);
+    return [
+      'Nexo - Comprovante de transferência',
+      '',
+      `ID da transação: ${receipt.id}`,
+      `Data e hora: ${when}`,
+      `Valor: ${amount}`,
+      `Pagador: ${receipt.fromName} (Conta #${receipt.fromAccountId})`,
+      `Recebedor: ${receipt.toName} (Conta #${receipt.toAccountId})`,
+      '',
+      'Documento gerado pelo ambiente demonstrativo da Nexo.',
+    ].join('\n');
+  }
+
+  formatReceiptDate(value: string): string {
+    return formatDateTimeFull(value);
   }
 
   open(view: View): void {

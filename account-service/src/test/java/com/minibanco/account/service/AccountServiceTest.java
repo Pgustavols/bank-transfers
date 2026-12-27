@@ -2,13 +2,14 @@ package com.minibanco.account.service;
 
 import com.minibanco.account.api.dto.AccountLookupResponse;
 import com.minibanco.account.api.dto.AccountResponse;
-import com.minibanco.account.api.dto.MovementResponse;
+import com.minibanco.account.api.dto.MovementPageResponse;
 import com.minibanco.account.cache.AccountCache;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.domain.AccountMovement;
 import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InsufficientFundsException;
+import com.minibanco.account.exception.InvalidMovementQueryException;
 import com.minibanco.account.exception.InvalidTransferException;
 import com.minibanco.account.exception.InvalidTransferKeyException;
 import com.minibanco.account.exception.RecipientNotFoundException;
@@ -21,6 +22,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -258,22 +262,39 @@ class AccountServiceTest {
     }
 
     @Test
-    void shouldReturnRecentMovementsOnlyForOwnedAccount() {
+    void shouldReturnRecentMovementsPageOnlyForOwnedAccount() {
         Account account = new Account("Paulo Gustavo", OWNER);
         org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
         AccountMovement movement = AccountMovement.deposit(1L, new BigDecimal("50.00"));
         org.springframework.test.util.ReflectionTestUtils.setField(movement, "id", 10L);
         when(currentUser.subject()).thenReturn(OWNER);
         when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
-        when(accountMovementRepository.findTop10ByAccountIdOrderByCreatedAtDescIdDesc(1L))
-                .thenReturn(List.of(movement));
+        when(accountMovementRepository.findAll(any(Specification.class), any(PageRequest.class)))
+                .thenReturn(new PageImpl<>(List.of(movement), PageRequest.of(0, 10), 1));
 
-        List<MovementResponse> movements = accountService.movements(1L);
+        MovementPageResponse page = accountService.movements(1L, null, null, null, 0, 10);
 
-        assertEquals(1, movements.size());
-        assertEquals(10L, movements.getFirst().id());
-        assertEquals(0, new BigDecimal("50.00").compareTo(movements.getFirst().amount()));
-        assertEquals(com.minibanco.account.domain.MovementType.DEPOSIT, movements.getFirst().type());
+        assertEquals(1, page.content().size());
+        assertEquals(10L, page.content().getFirst().id());
+        assertEquals(0, new BigDecimal("50.00").compareTo(page.content().getFirst().amount()));
+        assertEquals(com.minibanco.account.domain.MovementType.DEPOSIT, page.content().getFirst().type());
+        assertEquals(1, page.totalElements());
+        assertEquals(0, page.page());
+    }
+
+    @Test
+    void shouldRejectInvalidMovementPagination() {
+        assertThrows(InvalidMovementQueryException.class,
+                () -> accountService.movements(1L, null, null, null, -1, 10));
+        assertThrows(InvalidMovementQueryException.class,
+                () -> accountService.movements(1L, null, null, null, 0, 0));
+        assertThrows(InvalidMovementQueryException.class,
+                () -> accountService.movements(1L, null, null, null, 0, 101));
+        assertThrows(InvalidMovementQueryException.class,
+                () -> accountService.movements(1L, null,
+                        Instant.parse("2026-12-20T00:00:00Z"),
+                        Instant.parse("2026-12-19T00:00:00Z"), 0, 10));
+        verifyNoInteractions(accountMovementRepository);
     }
 
     @Test
@@ -282,9 +303,10 @@ class AccountServiceTest {
         when(currentUser.subject()).thenReturn(OWNER);
         when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
 
-        assertThrows(AccountForbiddenException.class, () -> accountService.movements(1L));
+        assertThrows(AccountForbiddenException.class,
+                () -> accountService.movements(1L, null, null, null, 0, 10));
         verify(accountMovementRepository, never())
-                .findTop10ByAccountIdOrderByCreatedAtDescIdDesc(any());
+                .findAll(any(Specification.class), any(PageRequest.class));
     }
 
     @Test

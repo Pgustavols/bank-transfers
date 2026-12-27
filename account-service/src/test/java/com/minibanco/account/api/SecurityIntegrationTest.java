@@ -39,6 +39,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -375,7 +376,9 @@ class SecurityIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fromAccountId\":" + ownerId + ",\"toAccountId\":" + otherId
                                 + ",\"amount\": 20.00}"))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.fromHolderName").value("Paulo Gustavo"))
+                .andExpect(jsonPath("$.toHolderName").value("Maria Silva"));
 
         mockMvc.perform(get("/accounts/{id}/movements", ownerId))
                 .andExpect(status().isUnauthorized());
@@ -386,8 +389,12 @@ class SecurityIntegrationTest {
                         .with(tokenFor(OWNER)))
                 .andExpect(status().isOk())
                 .andReturn();
-        JsonNode ownerMovements = jsonMapper.readTree(ownerResult.getResponse().getContentAsByteArray());
+        JsonNode ownerPage = jsonMapper.readTree(ownerResult.getResponse().getContentAsByteArray());
+        JsonNode ownerMovements = ownerPage.get("content");
         assertEquals(3, ownerMovements.size());
+        assertEquals(3, ownerPage.get("totalElements").asLong());
+        assertEquals(1, ownerPage.get("totalPages").asInt());
+        assertEquals(false, ownerPage.get("hasNext").asBoolean());
         JsonNode transferOut = findMovement(ownerMovements, "TRANSFER_OUT");
         assertEquals(0, new BigDecimal("20.00").compareTo(transferOut.get("amount").decimalValue()));
         assertEquals(otherId, transferOut.get("counterpartyAccountId").asLong());
@@ -397,11 +404,44 @@ class SecurityIntegrationTest {
         assertEquals(0, new BigDecimal("100.00").compareTo(
                 findMovement(ownerMovements, "DEPOSIT").get("amount").decimalValue()));
 
+        mockMvc.perform(get("/accounts/{id}/movements", ownerId)
+                        .param("type", "TRANSFER_OUT")
+                        .param("size", "1")
+                        .with(tokenFor(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].type").value("TRANSFER_OUT"))
+                .andExpect(jsonPath("$.totalElements").value(1));
+
+        mockMvc.perform(get("/accounts/{id}/movements", ownerId)
+                        .param("page", "1")
+                        .param("size", "2")
+                        .with(tokenFor(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.hasNext").value(false));
+
+        mockMvc.perform(get("/accounts/{id}/movements", ownerId)
+                        .param("from", "2000-01-01T00:00:00Z")
+                        .param("to", "2000-01-02T00:00:00Z")
+                        .with(tokenFor(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(0))
+                .andExpect(jsonPath("$.totalElements").value(0));
+
+        mockMvc.perform(get("/accounts/{id}/movements", ownerId)
+                        .param("size", "0")
+                        .with(tokenFor(OWNER)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid movement query"));
+
         MvcResult otherResult = mockMvc.perform(get("/accounts/{id}/movements", otherId)
                         .with(tokenFor(OTHER)))
                 .andExpect(status().isOk())
                 .andReturn();
-        JsonNode otherMovements = jsonMapper.readTree(otherResult.getResponse().getContentAsByteArray());
+        JsonNode otherMovements = jsonMapper.readTree(otherResult.getResponse().getContentAsByteArray())
+                .get("content");
         assertEquals(1, otherMovements.size());
         assertEquals("TRANSFER_IN", otherMovements.get(0).get("type").asString());
         assertEquals("Paulo Gustavo", otherMovements.get(0).get("counterpartyName").asString());

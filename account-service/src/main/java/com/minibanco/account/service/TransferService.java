@@ -92,7 +92,7 @@ public class TransferService {
             outboxEventRepository.save(new OutboxEvent(
                     TransferCompletedEvent.TOPIC, transfer.getId(),
                     serialize(TransferCompletedEvent.from(transfer, from, to))));
-            return TransferResponse.from(transfer);
+            return TransferResponse.from(transfer, from.getHolderName(), to.getHolderName());
         });
         // execute() so retorna depois do commit: as duas contas mudaram de saldo.
         accountCache.evict(request.fromAccountId());

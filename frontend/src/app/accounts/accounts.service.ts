@@ -1,8 +1,8 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URLS } from '../core/config';
-import { Account, AccountLookupResult, AccountMovement } from './account.model';
+import { Account, AccountLookupResult, MovementPage, MovementQuery } from './account.model';
 
 @Injectable({ providedIn: 'root' })
 export class AccountsService {
@@ -27,9 +27,21 @@ export class AccountsService {
     });
   }
 
-  /** Movimentacoes recentes da conta do usuario logado. */
-  movements(id: number): Observable<AccountMovement[]> {
-    return this.http.get<AccountMovement[]>(`${this.baseUrl}/${id}/movements`);
+  /** Extrato paginado da conta do usuario logado, com filtros opcionais. */
+  movements(id: number, query: MovementQuery = {}): Observable<MovementPage> {
+    let params = new HttpParams()
+      .set('page', query.page ?? 0)
+      .set('size', query.size ?? 10);
+    if (query.type) {
+      params = params.set('type', query.type);
+    }
+    if (query.from) {
+      params = params.set('from', query.from);
+    }
+    if (query.to) {
+      params = params.set('to', query.to);
+    }
+    return this.http.get<MovementPage>(`${this.baseUrl}/${id}/movements`, { params });
   }
 
   deposit(id: number, amount: number, idempotencyKey: string = crypto.randomUUID()): Observable<Account> {
