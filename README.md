@@ -29,7 +29,7 @@ os trade-offs estão registrados nos [ADRs](docs/adr/README.md).
 │ contas, saldo,       │   │ GET /notifications       │
 │ depósito, saque,     │   │ (só do usuário logado)   │
 │ transferência,       │   └────────────▲─────────────┘
-│ extrato, diretório   │                │
+│ extrato, busca chave │                │
 └──────┬───────┬───────┘                │
        │       │ outbox_event           │ transfer-completed
        ▼       └────────▶ Kafka :9092 ─┘ (retry com backoff → DLT)
@@ -87,14 +87,17 @@ os trade-offs estão registrados nos [ADRs](docs/adr/README.md).
   contas afetadas depois do commit (ADR 0014).
 - **Movimentações recentes:** `GET /accounts/{id}/movements` lista as 10
   últimas entradas e saídas da conta.
-- **Diretório de destinos:** `GET /accounts/directory` lista apenas `id` e
-  `holderName` de contas de outros usuários (sem saldo e sem `owner_subject`).
+- **Destinatário por chave:** cada conta recebe a chave de transferência
+  (`email` ou, sem ele, `preferred_username` do token, normalizada em
+  minúsculas). `GET /accounts/lookup?key=...` busca pontualmente uma conta de
+  outro usuário e devolve apenas `id` e `holderName`; chave inexistente dá
+  `404` e a própria conta dá `422`. Não existe listagem pública de contas.
 - **Notificações por usuário:** `GET /notifications` exige token e filtra pelo
   dono no servidor.
 - **Três telas no frontend:** **Minha conta** (saldo, ações rápidas, depósito,
-  saque e movimentações recentes), **Transferência** (destinatário em duas
-  etapas com revisão) e **Notificações**. Erros da API (`ProblemDetail`) são
-  exibidos na tela.
+  saque e movimentações recentes), **Transferência** (e-mail ou usuário do
+  destinatário, valor e revisão com o nome do titular) e **Notificações**.
+  Erros da API (`ProblemDetail`) são exibidos na tela.
 
 ## Como rodar
 
@@ -261,7 +264,7 @@ validado como resource server (`issuer` + chaves públicas do Keycloak).
 | `GET` | `/accounts` | Lista apenas as contas do usuário autenticado |
 | `GET` | `/accounts/{id}` | Busca a conta do usuário (`403` para conta de outra pessoa) |
 | `GET` | `/accounts/{id}/movements` | Últimas 10 movimentações da conta, mais recentes primeiro |
-| `GET` | `/accounts/directory` | Contas de outros usuários para destino de transferência (`id` + `holderName`) |
+| `GET` | `/accounts/lookup?key=...` | Busca pontual de destinatário por e-mail/usuário (`id` + `holderName`); `404` se não existir, `422` para a própria conta |
 | `POST` | `/accounts/{id}/deposits` | Deposita `amount`; exige `Idempotency-Key` |
 | `POST` | `/accounts/{id}/withdrawals` | Saca `amount`; exige `Idempotency-Key` |
 | `POST` | `/transfers` | Transfere `amount` de `fromAccountId` para `toAccountId`; exige `Idempotency-Key` |
@@ -290,8 +293,9 @@ lê o resultado já commitado.
   - resposta `200`: lista de `MovementResponse` (`id`, `type`, `amount`,
     `counterpartyAccountId`, `counterpartyName`, `createdAt`), com `type` em
     `DEPOSIT`, `WITHDRAWAL`, `TRANSFER_OUT`, `TRANSFER_IN`
-- `GET /accounts/directory`
-  - resposta `200`: lista de `{"id": 2, "holderName": "..."}`
+- `GET /accounts/lookup?key=...`
+  - resposta `200`: `{"id": 2, "holderName": "..."}`
+  - `400` chave vazia, `404` nenhuma conta com a chave, `422` própria conta
 
 ### notification-service
 
@@ -325,8 +329,9 @@ curl -X POST http://localhost:8080/accounts/1/deposits \
   -H "Content-Type: application/json" \
   -d '{"amount":250.00}'
 
-# diretório de possíveis destinatários (contas de outros usuários)
-curl http://localhost:8080/accounts/directory -H "Authorization: Bearer $TOKEN"
+# busca pontual do destinatário pela chave (e-mail ou username); anote o id
+curl "http://localhost:8080/accounts/lookup?key=maria@exemplo.com" \
+  -H "Authorization: Bearer $TOKEN"
 
 # transferência de 100.00 para a conta 2
 curl -X POST http://localhost:8080/transfers \
@@ -350,13 +355,15 @@ extras: `errors` (mapa campo → mensagem em erros de validação), `accountId`,
 |---|---|---|
 | `400` | `Invalid request` | Bean Validation falhou (`amount` ausente, `<= 0` ou com mais de 2 casas; campos obrigatórios ausentes) ou JSON malformado |
 | `400` | `Invalid idempotency key` | `Idempotency-Key` ausente, em branco ou com mais de 255 caracteres em depósito, saque ou transferência |
+| `400` | `Invalid transfer key` | `key` ausente ou em branco em `GET /accounts/lookup` |
 | `401` | `Unauthorized` | Token ausente, expirado ou inválido (header `WWW-Authenticate: Bearer`) |
 | `403` | `Forbidden` | Conta de outra pessoa em `GET`, movimentações, depósito, saque ou origem da transferência |
 | `404` | `Account not found` | Conta de origem/destino ou `id` informado não existe |
+| `404` | `Recipient not found` | Nenhuma conta tem a chave informada em `GET /accounts/lookup` |
 | `409` | `Concurrent modification` | Lock otimista (`@Version`) detectou que outra operação alterou a conta; basta tentar de novo |
 | `409` | `Idempotency key conflict` | Mesma `Idempotency-Key` reutilizada com outro corpo/endpoint |
 | `422` | `Insufficient funds` | Saldo menor que o valor do saque ou da transferência (inclui `balance` e `requestedAmount`) |
-| `422` | `Invalid transfer` | `fromAccountId` igual a `toAccountId` |
+| `422` | `Invalid transfer` | `fromAccountId` igual a `toAccountId` ou busca pela própria chave em `GET /accounts/lookup` |
 
 ## Decisões de arquitetura (ADRs)
 
@@ -372,9 +379,10 @@ por arquivo, com contexto, decisão e trade-offs:
 - **Segurança:** Keycloak/OAuth2 com autorização por dono (ADR 0005), login do
   Swagger por password flow só em desenvolvimento (ADR 0007), frontend com
   Authorization Code + PKCE e CORS restrito (ADR 0010).
-- **Produto:** conta única self-service e diretório de destinos (ADR 0011),
-  tema Nexo e shell Angular (ADR 0012), notificações filtradas pelo dono e
-  histórico de movimentações (ADR 0013).
+- **Produto:** conta única self-service (ADR 0011), transferência por chave
+  com busca pontual de destinatário (ADR 0015), tema Nexo e shell Angular
+  (ADR 0012), notificações filtradas pelo dono e histórico de movimentações
+  (ADR 0013).
 - **Desempenho:** cache local de saldo com Caffeine e invalidação nas escritas
   (ADR 0014).
 - **Infra:** imagens multi-stage e Compose (ADR 0008), Kubernetes local com
@@ -385,7 +393,7 @@ por arquivo, com contexto, decisão e trade-offs:
 ```text
 bank-transfers/
 ├── account-service/        # API de contas, saldo, movimentações e transferências
-│   └── src/main/resources/db/migration/   # Flyway V1..V7
+│   └── src/main/resources/db/migration/   # Flyway V1..V8
 ├── notification-service/   # consumidor Kafka e GET /notifications
 │   └── src/main/resources/db/migration/   # Flyway V1..V3
 ├── frontend/               # SPA Angular 21 com a interface Nexo
@@ -402,8 +410,9 @@ bank-transfers/
 
 O app tem três telas: **Minha conta** (saldo, depósito, saque e movimentações
 recentes), **Transferência** (destinatário, valor, revisão e confirmação) e
-**Notificações**. A transferência usa a conta logada como origem e o diretório
-de contas de outros usuários como destino. Detalhes de estrutura e scripts em
+**Notificações**. A transferência usa a conta logada como origem e busca o
+destinatário por e-mail ou usuário antes de mostrar a revisão com o nome do
+titular. Detalhes de estrutura e scripts em
 [`frontend/README.md`](frontend/README.md).
 
 O login usa Authorization Code + PKCE pelo client público `minibanco-web`

@@ -16,7 +16,8 @@ guardar o **porquê** — o código já mostra o **como**.
 | [0008](0008-docker-multistage-and-compose.md) | Imagens multi-stage e aplicação completa no Compose | Aceito |
 | [0009](0009-kubernetes-kind.md) | Aplicação completa no Kubernetes local (kind) com sondas do Actuator | Aceito |
 | [0010](0010-frontend-angular-pkce.md) | Frontend Angular com Authorization Code + PKCE e CORS restrito | Aceito |
-| [0011](0011-self-service-single-account.md) | Cadastro self-service, conta única e diretório de destinos | Aceito |
+| [0011](0011-self-service-single-account.md) | Cadastro self-service, conta única e diretório de destinos (diretório substituído pelo ADR 0015) | Aceito |
 | [0012](0012-nexo-theme-and-ui.md) | Tema de login Nexo e shell Angular com Reactive Forms | Aceito |
 | [0013](0013-notifications-by-owner-and-movements.md) | Notificações filtradas pelo dono e histórico de movimentações | Aceito |
 | [0014](0014-local-cache-caffeine.md) | Cache local de saldo com Caffeine e invalidação nas escritas | Aceito |
+| [0015](0015-transfer-by-key.md) | Transferência por chave (e-mail/username) e busca pontual de destinatário | Aceito |

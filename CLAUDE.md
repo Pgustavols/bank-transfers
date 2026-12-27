@@ -110,7 +110,8 @@ npm run build
 - **Rede local:** portas de infraestrutura no Compose presas a `127.0.0.1` (ex.: `"127.0.0.1:1433:1433"`), para não expor o banco à rede.
 - **CORS:** liberar apenas a origem do frontend (`http://localhost:4200` em desenvolvimento), nunca `*`.
 - **Autorização (Etapa 9):** a conta tem `owner_subject` (claim `sub` do token JWT). Operar a conta de outra pessoa retorna 403.
-- **Conta única (Etapa 17):** cada usuário tem uma conta, criada no primeiro acesso por `POST /accounts/me` com o titular vindo do token (`name`). Não existe endpoint para criar outra conta. Saque em `POST /accounts/{id}/withdrawals` (com `Idempotency-Key`); o diretório de destinos (`GET /accounts/directory`) expõe apenas `id` e `holderName` de outros usuários.
+- **Conta única (Etapa 17):** cada usuário tem uma conta, criada no primeiro acesso por `POST /accounts/me` com o titular vindo do token (`name`). Não existe endpoint para criar outra conta. Saque em `POST /accounts/{id}/withdrawals` (com `Idempotency-Key`).
+- **Transferência por chave (Etapa 18):** a conta guarda `transfer_key` normalizada (claim `email` ou, sem ele, `preferred_username`; índice único filtrado). `GET /accounts/lookup?key=...` busca pontualmente um destinatário e devolve apenas `id` e `holderName` (`404` se não existir, `422` para a própria conta); não existe listagem pública de contas.
 - **Cache (Etapa 16):** cache local Caffeine de `AccountResponse` por id e dono em `AccountCache`, com TTL curto e geração contra leitura velha. Toda escrita que altera saldo (depósito, saque, transferência) chama `accountCache.evict(id)` depois do commit; leitura em cache ainda valida o dono contra o token (ADR 0014).
 
 ## Testes
@@ -159,6 +160,7 @@ Ordem deliberada:
 - [x] 14. README (diagrama de arquitetura, tabela de erros, como rodar) + ADRs curtos + seção "o que eu faria diferente"
 - [x] 15. Frontend Angular mínimo: login pelo Keycloak, contas, depósito e transferência (mostrando os erros `ProblemDetail` da API) e lista de notificações. Exige CORS no Spring e `GET /notifications` no notification-service. Depois, atualizar o README com um GIF
 - [x] 17. Cadastro self-service no Keycloak, conta única automática, saque e diretório de destinos (pós-Etapa 15)
+- [x] 18. Transferência por chave/e-mail: chave na conta, busca pontual `GET /accounts/lookup` e campo de destinatário por e-mail/usuário no frontend (substitui o diretório público)
 
 **Opcional (se sobrar tempo)**
 

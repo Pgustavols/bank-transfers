@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { API_URLS } from '../core/config';
-import { Account, AccountDirectoryEntry, AccountMovement } from './account.model';
+import { Account, AccountLookupResult, AccountMovement } from './account.model';
 
 @Injectable({ providedIn: 'root' })
 export class AccountsService {
@@ -17,9 +17,14 @@ export class AccountsService {
     return this.http.post<Account>(`${this.baseUrl}/me`, null);
   }
 
-  /** Contas de outros usuarios, so com id e titular (sem saldo). */
-  directory(): Observable<AccountDirectoryEntry[]> {
-    return this.http.get<AccountDirectoryEntry[]>(`${this.baseUrl}/directory`);
+  /**
+   * Busca pontual de destinatario por e-mail ou username. Devolve so id e
+   * titular; 404 quando a chave nao existe e 422 para a propria conta.
+   */
+  lookup(key: string): Observable<AccountLookupResult> {
+    return this.http.get<AccountLookupResult>(`${this.baseUrl}/lookup`, {
+      params: { key },
+    });
   }
 
   /** Movimentacoes recentes da conta do usuario logado. */

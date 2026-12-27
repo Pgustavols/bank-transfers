@@ -6,6 +6,8 @@ import com.minibanco.account.exception.IdempotencyKeyConflictException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidIdempotencyKeyException;
 import com.minibanco.account.exception.InvalidTransferException;
+import com.minibanco.account.exception.InvalidTransferKeyException;
+import com.minibanco.account.exception.RecipientNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
 import org.springframework.dao.CannotAcquireLockException;
@@ -83,6 +85,25 @@ class GlobalExceptionHandlerTest {
 
         assertEquals(422, problem.getStatus());
         assertEquals("Invalid transfer", problem.getTitle());
+    }
+
+    @Test
+    void shouldMapInvalidTransferKeyTo400() {
+        ProblemDetail problem = handler.handleInvalidTransferKey(
+                new InvalidTransferKeyException("Transfer key is required"));
+
+        assertEquals(400, problem.getStatus());
+        assertEquals("Invalid transfer key", problem.getTitle());
+        assertEquals("Transfer key is required", problem.getDetail());
+    }
+
+    @Test
+    void shouldMapRecipientNotFoundTo404() {
+        ProblemDetail problem = handler.handleRecipientNotFound(new RecipientNotFoundException());
+
+        assertEquals(404, problem.getStatus());
+        assertEquals("Recipient not found", problem.getTitle());
+        assertEquals("No account found for the provided transfer key", problem.getDetail());
     }
 
     @Test

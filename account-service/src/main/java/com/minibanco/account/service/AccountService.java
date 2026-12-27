@@ -1,6 +1,6 @@
 package com.minibanco.account.service;
 
-import com.minibanco.account.api.dto.AccountDirectoryEntry;
+import com.minibanco.account.api.dto.AccountLookupResponse;
 import com.minibanco.account.api.dto.AccountResponse;
 import com.minibanco.account.api.dto.MovementResponse;
 import com.minibanco.account.cache.AccountCache;
@@ -8,6 +8,9 @@ import com.minibanco.account.domain.Account;
 import com.minibanco.account.domain.AccountMovement;
 import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountNotFoundException;
+import com.minibanco.account.exception.InvalidTransferException;
+import com.minibanco.account.exception.InvalidTransferKeyException;
+import com.minibanco.account.exception.RecipientNotFoundException;
 import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.security.CurrentUser;
@@ -65,10 +68,15 @@ public class AccountService {
             return cached.get();
         }
         long stamp = accountCache.readStamp();
+        String transferKey = currentUser.transferKey().orElse(null);
         AccountResponse response = accountRepository.findFirstByOwnerSubjectOrderByIdAsc(subject)
-                .map(AccountResponse::from)
+                .map(existing -> {
+                    // Backfill para contas criadas antes da chave existir.
+                    existing.assignTransferKeyIfAbsent(transferKey);
+                    return AccountResponse.from(existing);
+                })
                 .orElseGet(() -> AccountResponse.from(
-                        accountRepository.save(new Account(currentUser.displayName(), subject))));
+                        accountRepository.save(new Account(currentUser.displayName(), subject, transferKey))));
         // So guarda depois do commit: se a transacao falhar, nao fica conta fantasma no cache.
         cacheAfterCommit(response, stamp);
         return response;
@@ -109,15 +117,22 @@ public class AccountService {
     }
 
     /**
-     * Diretorio de contas de outros usuarios para o seletor de destino da
-     * transferencia. Expoe apenas id e titular: saldo e dono ficam de fora.
+     * Busca pontual de destinatario por e-mail ou username. Nao existe listagem
+     * publica de contas: o cliente precisa conhecer a chave, e a resposta traz
+     * apenas id e titular. A propria conta responde 422.
      */
     @Transactional(readOnly = true)
-    public List<AccountDirectoryEntry> directory() {
-        return accountRepository.findDirectoryAccounts(currentUser.subject())
-                .stream()
-                .map(account -> new AccountDirectoryEntry(account.getId(), account.getHolderName()))
-                .toList();
+    public AccountLookupResponse lookupByKey(String rawKey) {
+        String normalizedKey = Account.normalizeTransferKey(rawKey);
+        if (normalizedKey == null) {
+            throw new InvalidTransferKeyException("Transfer key is required");
+        }
+        Account target = accountRepository.findByTransferKey(normalizedKey)
+                .orElseThrow(RecipientNotFoundException::new);
+        if (target.isOwnedBy(currentUser.subject())) {
+            throw new InvalidTransferException("cannot transfer to your own account");
+        }
+        return new AccountLookupResponse(target.getId(), target.getHolderName());
     }
 
     /**

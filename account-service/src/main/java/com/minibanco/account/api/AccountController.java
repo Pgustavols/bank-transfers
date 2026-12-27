@@ -1,6 +1,6 @@
 package com.minibanco.account.api;
 
-import com.minibanco.account.api.dto.AccountDirectoryEntry;
+import com.minibanco.account.api.dto.AccountLookupResponse;
 import com.minibanco.account.api.dto.AccountResponse;
 import com.minibanco.account.api.dto.DepositRequest;
 import com.minibanco.account.api.dto.MovementResponse;
@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -27,7 +28,7 @@ import java.util.List;
  *
  * <p>Camada fina: valida a entrada e delega para o service.
  */
-@Tag(name = "Accounts", description = "Conta unica do usuario, deposito, saque e diretorio")
+@Tag(name = "Accounts", description = "Conta unica do usuario, deposito, saque e busca de destinatario")
 @RestController
 @RequestMapping("/accounts")
 public class AccountController {
@@ -100,16 +101,19 @@ public class AccountController {
         return accountService.withdraw(id, request.amount(), idempotencyKey);
     }
 
-    @Operation(summary = "Diretorio de contas de outros usuarios",
-            description = "Usado no seletor de destino da transferencia. Devolve "
-                    + "apenas id e nome do titular; saldo e owner_subject nao saem.")
+    @Operation(summary = "Busca um destinatario por chave (e-mail ou username)",
+            description = "Busca pontual: devolve apenas id e nome do titular de "
+                    + "uma conta de outro usuario. Nao existe listagem publica de contas.")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Contas de outros usuarios"),
-            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido")
+            @ApiResponse(responseCode = "200", description = "Destinatario encontrado"),
+            @ApiResponse(responseCode = "400", description = "Chave vazia"),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido"),
+            @ApiResponse(responseCode = "404", description = "Nenhuma conta encontrada para a chave"),
+            @ApiResponse(responseCode = "422", description = "Nao e possivel transferir para a propria conta")
     })
-    @GetMapping("/directory")
-    public List<AccountDirectoryEntry> directory() {
-        return accountService.directory();
+    @GetMapping("/lookup")
+    public AccountLookupResponse lookup(@RequestParam("key") String key) {
+        return accountService.lookupByKey(key);
     }
 
     @Operation(summary = "Movimentacoes recentes da conta",

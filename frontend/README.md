@@ -33,8 +33,9 @@ No primeiro acesso, o app chama `POST /accounts/me`: o backend cria a conta
 - `src/app/dashboard/` — página logada que orquestra conta, movimentações,
   transferência e notificações e só chama a API quando o shell emite um evento.
 - `src/app/nexo/` — shell visual da Nexo (`NexoShellComponent`): saldo, ações
-  rápidas, movimentações recentes, formulários Reactive Forms, fluxo de
-  transferência em duas etapas e central de notificações.
+  rápidas, movimentações recentes, formulários Reactive Forms, transferência
+  por e-mail/usuário em duas etapas (com busca do titular) e central de
+  notificações.
 - `src/app/accounts/`, `src/app/transfers/` e `src/app/notifications/` —
   models e serviços HTTP de cada recurso.
 - `src/styles.css` — estilos globais mínimos.
@@ -46,5 +47,6 @@ original do Keycloak). O realm aponta `loginTheme: nexo`.
 
 Detalhes das decisões em `docs/adr/0010-frontend-angular-pkce.md`,
 `docs/adr/0011-self-service-single-account.md`,
-`docs/adr/0012-nexo-theme-and-ui.md` e
-`docs/adr/0013-notifications-by-owner-and-movements.md`.
+`docs/adr/0012-nexo-theme-and-ui.md`,
+`docs/adr/0013-notifications-by-owner-and-movements.md` e
+`docs/adr/0015-transfer-by-key.md`.

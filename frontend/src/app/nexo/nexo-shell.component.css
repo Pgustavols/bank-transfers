@@ -18,8 +18,7 @@ input {
 }
 
 button:focus-visible,
-input:focus-visible,
-.recipient:focus-within {
+input:focus-visible {
   outline: 2px solid #1a5bd7;
   outline-offset: 2px;
 }
@@ -766,35 +765,6 @@ legend {
   color: #7a8aa3;
 }
 
-.recipients {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 20px;
-}
-
-.recipient {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 11px 14px;
-  border: 1.5px solid #e3eaf4;
-  border-radius: 14px;
-  background: #fff;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
-}
-
-.recipient:hover {
-  border-color: #b9cdf0;
-  background: #fafcff;
-}
-
-.recipient.selected {
-  border-color: #1a5bd7;
-  background: #f2f7ff;
-  box-shadow: 0 0 0 3px rgb(26 91 215 / 8%);
-}
-
 .avatar {
   display: grid;
   place-items: center;
@@ -808,37 +778,41 @@ legend {
   flex: none;
 }
 
-.recipient-copy {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-  line-height: 1.3;
-}
-
-.recipient-copy strong {
-  font-size: 13px;
-  font-weight: 700;
-  color: #142340;
-}
-
-.recipient-copy small {
-  margin-top: 2px;
-  font-size: 11px;
-  color: #7a8aa3;
-}
-
-.recipient input[type="radio"] {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: #1a5bd7;
-  cursor: pointer;
-}
-
 .field {
   display: grid;
   gap: 6px;
   margin-bottom: 18px;
+}
+
+.field .field-hint {
+  margin: 0;
+}
+
+.field input[type="text"] {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid #cbd8ea;
+  border-radius: 10px;
+  background: #fff;
+  color: #142340;
+  font-size: 14px;
+  font-weight: 600;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.field input[type="text"]:focus {
+  border-color: #1a5bd7;
+  box-shadow: 0 0 0 3px rgb(26 91 215 / 12%);
+}
+
+.field input[type="text"]::placeholder {
+  color: #a6b3c6;
+  font-weight: 500;
+}
+
+.transfer-error {
+  margin-bottom: 12px;
 }
 
 .review-button {

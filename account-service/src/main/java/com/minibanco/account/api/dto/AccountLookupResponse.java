@@ -3,12 +3,11 @@ package com.minibanco.account.api.dto;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * Item do diretorio de contas de outros usuarios.
+ * Destinatario retornado pela busca pontual por chave de transferencia.
  *
- * <p>So id e titular: o seletor de destino da transferencia nao precisa (e
- * nao deve) expor saldo nem owner_subject de outra pessoa.
+ * <p>Expoe apenas id e titular: saldo e owner_subject nunca saem na busca.
  */
-public record AccountDirectoryEntry(
+public record AccountLookupResponse(
         @Schema(description = "Identificador da conta", example = "2")
         Long id,
 

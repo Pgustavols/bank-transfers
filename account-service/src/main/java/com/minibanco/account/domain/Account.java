@@ -12,6 +12,7 @@ import jakarta.persistence.Version;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Locale;
 
 /**
  * Conta bancaria.
@@ -37,6 +38,13 @@ public class Account {
     @Column(name = "owner_subject", nullable = false, length = 255)
     private String ownerSubject;
 
+    /**
+     * Chave de transferencia (e-mail ou username normalizado). Fica separada
+     * do subject para o usuario informar algo que conhece ao transferir.
+     */
+    @Column(name = "transfer_key", length = 255)
+    private String transferKey;
+
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal balance;
 
@@ -58,6 +66,10 @@ public class Account {
     }
 
     public Account(String holderName, String ownerSubject) {
+        this(holderName, ownerSubject, null);
+    }
+
+    public Account(String holderName, String ownerSubject, String transferKey) {
         if (holderName == null || holderName.isBlank()) {
             throw new IllegalArgumentException("holderName is required");
         }
@@ -71,9 +83,32 @@ public class Account {
         }
         this.holderName = normalizedHolderName;
         this.ownerSubject = ownerSubject;
+        this.transferKey = normalizeTransferKey(transferKey);
         // Escala 2 fixa: dinheiro sempre com dois centavos (0.00, nao 0)
         this.balance = BigDecimal.ZERO.setScale(2);
         this.createdAt = Instant.now();
+    }
+
+    /**
+     * Normaliza a chave para comparacao: remove espacos nas pontas e ignora
+     * maiusculas. Chave vazia (ou nula) vira {@code null}.
+     */
+    public static String normalizeTransferKey(String rawKey) {
+        if (rawKey == null) {
+            return null;
+        }
+        String normalized = rawKey.trim().toLowerCase(Locale.ROOT);
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    /**
+     * Preenche a chave em contas criadas antes desta funcionalidade (backfill).
+     * Se a conta ja tiver chave, mantem a existente.
+     */
+    public void assignTransferKeyIfAbsent(String candidate) {
+        if (transferKey == null || transferKey.isBlank()) {
+            this.transferKey = normalizeTransferKey(candidate);
+        }
     }
 
     /** O subject do token e exatamente o dono gravado na conta. */
@@ -118,6 +153,10 @@ public class Account {
 
     public String getOwnerSubject() {
         return ownerSubject;
+    }
+
+    public String getTransferKey() {
+        return transferKey;
     }
 
     public BigDecimal getBalance() {

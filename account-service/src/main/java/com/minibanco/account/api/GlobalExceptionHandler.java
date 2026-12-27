@@ -6,6 +6,8 @@ import com.minibanco.account.exception.IdempotencyKeyConflictException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidIdempotencyKeyException;
 import com.minibanco.account.exception.InvalidTransferException;
+import com.minibanco.account.exception.InvalidTransferKeyException;
+import com.minibanco.account.exception.RecipientNotFoundException;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -77,6 +79,20 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
         problem.setTitle("Invalid transfer");
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidTransferKeyException.class)
+    public ProblemDetail handleInvalidTransferKey(InvalidTransferKeyException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        problem.setTitle("Invalid transfer key");
+        return problem;
+    }
+
+    @ExceptionHandler(RecipientNotFoundException.class)
+    public ProblemDetail handleRecipientNotFound(RecipientNotFoundException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+        problem.setTitle("Recipient not found");
         return problem;
     }
 
