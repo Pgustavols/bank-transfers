@@ -87,8 +87,7 @@
 <div class="${properties.kcLoginClass!} nexo-login">
     <aside class="nexo-hero" aria-label="${msg('nexoHeroLabel')}">
         <div class="nexo-brand">
-            <span class="nexo-logo-mark" aria-hidden="true">nx</span>
-            <span class="nexo-brand-name">nexo<span class="nexo-brand-dot">.</span></span>
+            <img class="nexo-logo" src="${url.resourcesPath}/img/nexo-logo-light.svg" alt="Nexo" />
         </div>
         <div class="nexo-hero-copy">
             <p class="nexo-hero-eyebrow">${msg("nexoHeroEyebrow")}</p>

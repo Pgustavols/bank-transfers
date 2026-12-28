@@ -1,11 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Nexo">
-  <defs>
-    <linearGradient id="nexo-bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#2563eb"/>
-      <stop offset="1" stop-color="#1548b8"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="16" fill="url(#nexo-bg)"/>
-  <path d="M17 46V18l15 12.5L47 18v28" fill="none" stroke="#ffffff" stroke-width="6.5"
-        stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" role="img" aria-labelledby="title">
+  <title id="title">Nexo</title>
+  <rect width="44" height="44" rx="12" fill="#18275b"/>
+  <path d="M9 29.5V18l7.5-7.5L30 24l-5 5-8.5-8.5L14 23v6.5L9 34z" fill="#fff"/>
+  <path d="M35 14.5V26l-7.5 7.5L14 20l5-5 8.5 8.5L30 21v-6.5l5-4.5z" fill="#9ab0ff"/>
 </svg>

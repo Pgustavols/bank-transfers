@@ -31,14 +31,10 @@
 }
 
 .brand {
-  font-size: 32px;
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: -.05em;
-}
-
-.brand span {
-  color: #1452cc;
+  display: block;
+  height: 42px;
+  width: auto;
+  justify-self: start;
 }
 
 h1 {
