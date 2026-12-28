@@ -2,15 +2,20 @@ package com.minibanco.account.service;
 
 import com.minibanco.account.api.dto.AccountLookupResponse;
 import com.minibanco.account.api.dto.AccountResponse;
-import com.minibanco.account.api.dto.MovementResponse;
+import com.minibanco.account.api.dto.MovementPageResponse;
 import com.minibanco.account.cache.AccountCache;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.domain.AccountMovement;
+import com.minibanco.account.domain.AccountStatus;
+import com.minibanco.account.domain.MovementType;
 import com.minibanco.account.exception.AccountForbiddenException;
+import com.minibanco.account.exception.AccountFrozenException;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InsufficientFundsException;
+import com.minibanco.account.exception.InvalidMovementQueryException;
 import com.minibanco.account.exception.InvalidTransferException;
 import com.minibanco.account.exception.InvalidTransferKeyException;
+import com.minibanco.account.exception.OperationLimitExceededException;
 import com.minibanco.account.exception.RecipientNotFoundException;
 import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
@@ -21,6 +26,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -34,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -58,6 +67,12 @@ class AccountServiceTest {
 
     @Mock
     private AccountCache accountCache;
+
+    @Mock
+    private LedgerService ledgerService;
+
+    @Mock
+    private CashLimits cashLimits;
 
     @InjectMocks
     private AccountService accountService;
@@ -149,6 +164,108 @@ class AccountServiceTest {
         assertEquals(0, new BigDecimal("100.00").compareTo(response.balance()));
         verify(accountMovementRepository).save(any(AccountMovement.class));
         verify(accountCache).evict(1L);
+    }
+
+    @Test
+    void shouldRejectDepositByPerOperationLimitBeforeQueryingDailyTotal() {
+        runIdempotentOperation();
+        Account account = new Account("Paulo Gustavo", OWNER);
+        org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+        doThrow(new OperationLimitExceededException("DEPOSIT", "per_operation",
+                new BigDecimal("50000.00"), new BigDecimal("50000.01")))
+                .when(cashLimits).checkDepositPerOperation(new BigDecimal("50000.01"));
+
+        assertThrows(OperationLimitExceededException.class,
+                () -> accountService.deposit(1L, new BigDecimal("50000.01"), "deposit-limit"));
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(account.getBalance()));
+        verify(accountMovementRepository, never()).sumAmountByAccountAndTypeBetween(any(), any(), any(), any());
+        verify(accountMovementRepository, never()).save(any(AccountMovement.class));
+        verify(accountCache, never()).evict(1L);
+    }
+
+    @Test
+    void shouldRejectDepositByDailyLimitBeforeCrediting() {
+        runIdempotentOperation();
+        Account account = new Account("Paulo Gustavo", OWNER);
+        org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
+        Instant dayStart = Instant.parse("2026-12-28T03:00:00Z");
+        Instant dayEnd = Instant.parse("2026-12-29T03:00:00Z");
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+        when(cashLimits.dayStart()).thenReturn(dayStart);
+        when(cashLimits.dayEnd()).thenReturn(dayEnd);
+        when(accountMovementRepository.sumAmountByAccountAndTypeBetween(
+                1L, MovementType.DEPOSIT, dayStart, dayEnd))
+                .thenReturn(new BigDecimal("98000.00"));
+        doThrow(new OperationLimitExceededException("DEPOSIT", "daily",
+                new BigDecimal("100000.00"), new BigDecimal("101000.00")))
+                .when(cashLimits).checkDepositDaily(
+                        new BigDecimal("98000.00"), new BigDecimal("3000.00"));
+
+        assertThrows(OperationLimitExceededException.class,
+                () -> accountService.deposit(1L, new BigDecimal("3000.00"), "deposit-daily-limit"));
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(account.getBalance()));
+        verify(cashLimits).checkDepositPerOperation(new BigDecimal("3000.00"));
+        verify(cashLimits).checkDepositDaily(
+                new BigDecimal("98000.00"), new BigDecimal("3000.00"));
+        verify(accountMovementRepository, never()).save(any(AccountMovement.class));
+        verify(accountCache, never()).evict(1L);
+    }
+
+    @Test
+    void shouldRejectWithdrawByPerOperationLimitBeforeQueryingDailyTotal() {
+        runIdempotentOperation();
+        Account account = new Account("Paulo Gustavo", OWNER);
+        org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
+        account.credit(new BigDecimal("10000.00"));
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+        doThrow(new OperationLimitExceededException("WITHDRAWAL", "per_operation",
+                new BigDecimal("5000.00"), new BigDecimal("5000.01")))
+                .when(cashLimits).checkWithdrawalPerOperation(new BigDecimal("5000.01"));
+
+        assertThrows(OperationLimitExceededException.class,
+                () -> accountService.withdraw(1L, new BigDecimal("5000.01"), "withdraw-limit"));
+
+        assertEquals(0, new BigDecimal("10000.00").compareTo(account.getBalance()));
+        verify(accountMovementRepository, never()).sumAmountByAccountAndTypeBetween(any(), any(), any(), any());
+        verify(cashLimits, never()).checkWithdrawalDaily(any(), any());
+        verify(accountMovementRepository, never()).save(any(AccountMovement.class));
+        verify(accountCache, never()).evict(1L);
+    }
+
+    @Test
+    void shouldRejectWithdrawByDailyLimitBeforeDebiting() {
+        runIdempotentOperation();
+        Account account = new Account("Paulo Gustavo", OWNER);
+        org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
+        account.credit(new BigDecimal("10000.00"));
+        Instant dayStart = Instant.parse("2026-12-28T03:00:00Z");
+        Instant dayEnd = Instant.parse("2026-12-29T03:00:00Z");
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+        when(cashLimits.dayStart()).thenReturn(dayStart);
+        when(cashLimits.dayEnd()).thenReturn(dayEnd);
+        when(accountMovementRepository.sumAmountByAccountAndTypeBetween(
+                1L, MovementType.WITHDRAWAL, dayStart, dayEnd))
+                .thenReturn(new BigDecimal("9000.00"));
+        doThrow(new OperationLimitExceededException("WITHDRAWAL", "daily",
+                new BigDecimal("10000.00"), new BigDecimal("11000.00")))
+                .when(cashLimits).checkWithdrawalDaily(
+                        new BigDecimal("9000.00"), new BigDecimal("2000.00"));
+
+        assertThrows(OperationLimitExceededException.class,
+                () -> accountService.withdraw(1L, new BigDecimal("2000.00"), "withdraw-daily-limit"));
+
+        assertEquals(0, new BigDecimal("10000.00").compareTo(account.getBalance()));
+        verify(cashLimits).checkWithdrawalDaily(
+                new BigDecimal("9000.00"), new BigDecimal("2000.00"));
+        verify(accountMovementRepository, never()).save(any(AccountMovement.class));
+        verify(accountCache, never()).evict(1L);
     }
 
     @Test
@@ -258,22 +375,39 @@ class AccountServiceTest {
     }
 
     @Test
-    void shouldReturnRecentMovementsOnlyForOwnedAccount() {
+    void shouldReturnRecentMovementsPageOnlyForOwnedAccount() {
         Account account = new Account("Paulo Gustavo", OWNER);
         org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
         AccountMovement movement = AccountMovement.deposit(1L, new BigDecimal("50.00"));
         org.springframework.test.util.ReflectionTestUtils.setField(movement, "id", 10L);
         when(currentUser.subject()).thenReturn(OWNER);
         when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
-        when(accountMovementRepository.findTop10ByAccountIdOrderByCreatedAtDescIdDesc(1L))
-                .thenReturn(List.of(movement));
+        when(accountMovementRepository.findAll(any(Specification.class), any(PageRequest.class)))
+                .thenReturn(new PageImpl<>(List.of(movement), PageRequest.of(0, 10), 1));
 
-        List<MovementResponse> movements = accountService.movements(1L);
+        MovementPageResponse page = accountService.movements(1L, null, null, null, 0, 10);
 
-        assertEquals(1, movements.size());
-        assertEquals(10L, movements.getFirst().id());
-        assertEquals(0, new BigDecimal("50.00").compareTo(movements.getFirst().amount()));
-        assertEquals(com.minibanco.account.domain.MovementType.DEPOSIT, movements.getFirst().type());
+        assertEquals(1, page.content().size());
+        assertEquals(10L, page.content().getFirst().id());
+        assertEquals(0, new BigDecimal("50.00").compareTo(page.content().getFirst().amount()));
+        assertEquals(com.minibanco.account.domain.MovementType.DEPOSIT, page.content().getFirst().type());
+        assertEquals(1, page.totalElements());
+        assertEquals(0, page.page());
+    }
+
+    @Test
+    void shouldRejectInvalidMovementPagination() {
+        assertThrows(InvalidMovementQueryException.class,
+                () -> accountService.movements(1L, null, null, null, -1, 10));
+        assertThrows(InvalidMovementQueryException.class,
+                () -> accountService.movements(1L, null, null, null, 0, 0));
+        assertThrows(InvalidMovementQueryException.class,
+                () -> accountService.movements(1L, null, null, null, 0, 101));
+        assertThrows(InvalidMovementQueryException.class,
+                () -> accountService.movements(1L, null,
+                        Instant.parse("2026-12-20T00:00:00Z"),
+                        Instant.parse("2026-12-19T00:00:00Z"), 0, 10));
+        verifyNoInteractions(accountMovementRepository);
     }
 
     @Test
@@ -282,15 +416,16 @@ class AccountServiceTest {
         when(currentUser.subject()).thenReturn(OWNER);
         when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
 
-        assertThrows(AccountForbiddenException.class, () -> accountService.movements(1L));
+        assertThrows(AccountForbiddenException.class,
+                () -> accountService.movements(1L, null, null, null, 0, 10));
         verify(accountMovementRepository, never())
-                .findTop10ByAccountIdOrderByCreatedAtDescIdDesc(any());
+                .findAll(any(Specification.class), any(PageRequest.class));
     }
 
     @Test
     void shouldReturnCachedAccountWhenOpeningForOwnerWithoutQueryingDatabase() {
         AccountResponse cached = new AccountResponse(1L, "Paulo Gustavo", OWNER,
-                new BigDecimal("50.00"), Instant.parse("2026-01-01T00:00:00Z"));
+                new BigDecimal("50.00"), AccountStatus.ACTIVE, Instant.parse("2026-01-01T00:00:00Z"));
         when(currentUser.subject()).thenReturn(OWNER);
         when(accountCache.findByOwner(OWNER)).thenReturn(Optional.of(cached));
 
@@ -303,7 +438,7 @@ class AccountServiceTest {
     @Test
     void shouldReturnCachedAccountFromFindByIdWhenOwnerMatches() {
         AccountResponse cached = new AccountResponse(1L, "Paulo Gustavo", OWNER,
-                new BigDecimal("50.00"), Instant.parse("2026-01-01T00:00:00Z"));
+                new BigDecimal("50.00"), AccountStatus.ACTIVE, Instant.parse("2026-01-01T00:00:00Z"));
         when(currentUser.subject()).thenReturn(OWNER);
         when(accountCache.findById(1L)).thenReturn(Optional.of(cached));
 
@@ -316,12 +451,60 @@ class AccountServiceTest {
     @Test
     void shouldRejectCachedAccountOfSomeoneElse() {
         AccountResponse cached = new AccountResponse(1L, "Maria Silva", "user-2",
-                new BigDecimal("50.00"), Instant.parse("2026-01-01T00:00:00Z"));
+                new BigDecimal("50.00"), AccountStatus.ACTIVE, Instant.parse("2026-01-01T00:00:00Z"));
         when(currentUser.subject()).thenReturn(OWNER);
         when(accountCache.findById(1L)).thenReturn(Optional.of(cached));
 
         assertThrows(AccountForbiddenException.class, () -> accountService.findById(1L));
         verifyNoInteractions(accountRepository);
+    }
+
+    @Test
+    void shouldFreezeAndActivateOwnAccountAndEvictCache() {
+        Account account = new Account("Paulo Gustavo", OWNER);
+        org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+
+        AccountResponse frozen = accountService.freeze(1L);
+
+        assertEquals(AccountStatus.FROZEN, frozen.status());
+        assertEquals(AccountStatus.FROZEN, account.getStatus());
+        verify(accountCache).evict(1L);
+
+        AccountResponse active = accountService.activate(1L);
+
+        assertEquals(AccountStatus.ACTIVE, active.status());
+        assertEquals(AccountStatus.ACTIVE, account.getStatus());
+    }
+
+    @Test
+    void shouldRejectFreezeOfSomeoneElsesAccount() {
+        Account account = new Account("Maria Silva", "user-2");
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+
+        assertThrows(AccountForbiddenException.class, () -> accountService.freeze(1L));
+        assertEquals(AccountStatus.ACTIVE, account.getStatus());
+        verifyNoInteractions(accountCache);
+    }
+
+    @Test
+    void shouldRejectWithdrawWhenAccountIsFrozen() {
+        runIdempotentOperation();
+        Account account = new Account("Paulo Gustavo", OWNER);
+        account.credit(new BigDecimal("100.00"));
+        account.freeze();
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+
+        assertThrows(AccountFrozenException.class,
+                () -> accountService.withdraw(1L, new BigDecimal("10.00"), "withdraw-frozen"));
+        assertEquals(0, new BigDecimal("100.00").compareTo(account.getBalance()));
+        // Conta congelada tem precedencia sobre limites e saldo.
+        verify(cashLimits, never()).checkWithdrawalPerOperation(any());
+        verify(cashLimits, never()).checkWithdrawalDaily(any(), any());
+        verify(accountMovementRepository, never()).save(any(AccountMovement.class));
     }
 
     @Test

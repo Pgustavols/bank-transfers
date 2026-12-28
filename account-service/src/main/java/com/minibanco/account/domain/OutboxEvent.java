@@ -38,6 +38,10 @@ public class OutboxEvent {
     @Column(nullable = false)
     private String payload;
 
+    /** Cupom de rastreio da requisicao que originou a transferencia. */
+    @Column(name = "correlation_id", length = 64)
+    private String correlationId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -50,9 +54,14 @@ public class OutboxEvent {
     }
 
     public OutboxEvent(String eventType, Long aggregateId, String payload) {
+        this(eventType, aggregateId, payload, null);
+    }
+
+    public OutboxEvent(String eventType, Long aggregateId, String payload, String correlationId) {
         this.eventType = eventType;
         this.aggregateId = aggregateId;
         this.payload = payload;
+        this.correlationId = correlationId;
         this.createdAt = Instant.now();
     }
 
@@ -78,6 +87,10 @@ public class OutboxEvent {
 
     public String getPayload() {
         return payload;
+    }
+
+    public String getCorrelationId() {
+        return correlationId;
     }
 
     public Instant getCreatedAt() {

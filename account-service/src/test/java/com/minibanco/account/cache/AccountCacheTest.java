@@ -1,6 +1,7 @@
 package com.minibanco.account.cache;
 
 import com.minibanco.account.api.dto.AccountResponse;
+import com.minibanco.account.domain.AccountStatus;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -13,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AccountCacheTest {
 
     private static AccountResponse account(long id, String owner, String balance) {
-        return new AccountResponse(id, "Titular", owner, new BigDecimal(balance),
+        return new AccountResponse(id, "Titular", owner, new BigDecimal(balance), AccountStatus.ACTIVE,
                 Instant.parse("2026-01-01T00:00:00Z"));
     }
 

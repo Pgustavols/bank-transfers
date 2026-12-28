@@ -5,6 +5,7 @@ import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.repository.IdempotencyRecordRepository;
 import com.minibanco.account.repository.OutboxEventRepository;
+import com.minibanco.account.repository.LedgerEntryRepository;
 import com.minibanco.account.repository.TransferRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,7 +51,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "spring.datasource.password=testcontainers",
         "spring.kafka.admin.auto-create=false",
         // Aqui o publicador do outbox nao roda: o foco e a chave de idempotencia.
-        "outbox.publisher.enabled=false"
+        "outbox.publisher.enabled=false",
+		// Sem o job agendado: o teste controla o banco e o container pode encerrar.
+		"reconciliation.job.enabled=false"
 })
 @AutoConfigureMockMvc
 @Testcontainers
@@ -69,6 +72,7 @@ class IdempotencyIntegrationTest {
     private final AccountRepository accountRepository;
     private final AccountMovementRepository accountMovementRepository;
     private final TransferRepository transferRepository;
+    private final LedgerEntryRepository ledgerEntryRepository;
     private final IdempotencyRecordRepository idempotencyRecordRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final JsonMapper jsonMapper;
@@ -78,6 +82,7 @@ class IdempotencyIntegrationTest {
                               AccountRepository accountRepository,
                               AccountMovementRepository accountMovementRepository,
                               TransferRepository transferRepository,
+                              LedgerEntryRepository ledgerEntryRepository,
                               IdempotencyRecordRepository idempotencyRecordRepository,
                               OutboxEventRepository outboxEventRepository,
                               JsonMapper jsonMapper,
@@ -86,6 +91,7 @@ class IdempotencyIntegrationTest {
         this.accountRepository = accountRepository;
         this.accountMovementRepository = accountMovementRepository;
         this.transferRepository = transferRepository;
+        this.ledgerEntryRepository = ledgerEntryRepository;
         this.idempotencyRecordRepository = idempotencyRecordRepository;
         this.outboxEventRepository = outboxEventRepository;
         this.jsonMapper = jsonMapper;
@@ -97,6 +103,7 @@ class IdempotencyIntegrationTest {
         accountCache.clear();
         idempotencyRecordRepository.deleteAll();
         outboxEventRepository.deleteAll();
+        ledgerEntryRepository.deleteAll();
         accountMovementRepository.deleteAll();
         transferRepository.deleteAll();
         accountRepository.deleteAll();
@@ -117,6 +124,30 @@ class IdempotencyIntegrationTest {
 
         assertEquals(0, new BigDecimal("25.50").compareTo(reloadBalance(accountId)));
         assertEquals(1, idempotencyRecordRepository.count());
+    }
+
+    @Test
+    void shouldReplayDepositAfterDailyLimitReachedWithoutReevaluatingLimits() throws Exception {
+        long accountId = createAccount(OWNER, "Alice");
+
+        MvcResult first = performDeposit(OWNER, accountId, "deposit-daily-a", "50000.00");
+        assertEquals(200, first.getResponse().getStatus());
+        MvcResult second = performDeposit(OWNER, accountId, "deposit-daily-b", "50000.00");
+        assertEquals(200, second.getResponse().getStatus());
+
+        MvcResult overLimit = performDeposit(OWNER, accountId, "deposit-daily-c", "0.01");
+        assertProblem(overLimit, 422, "Deposit limit exceeded",
+                "Deposit daily limit of 100000.00 would be exceeded");
+
+        // A chave original continua devolvendo o resultado, mesmo com o limite diario cheio.
+        MvcResult repeated = performDeposit(OWNER, accountId, "deposit-daily-a", "50000.00");
+        assertEquals(200, repeated.getResponse().getStatus());
+        assertArrayEquals(first.getResponse().getContentAsByteArray(),
+                repeated.getResponse().getContentAsByteArray(),
+                "a repeticao deve devolver exatamente o corpo original");
+
+        assertEquals(0, new BigDecimal("100000.00").compareTo(reloadBalance(accountId)));
+        assertEquals(2, idempotencyRecordRepository.count());
     }
 
     @Test

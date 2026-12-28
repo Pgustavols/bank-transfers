@@ -1,6 +1,7 @@
 import { CurrencyPipe } from '@angular/common';
 import { Component, EventEmitter, Input, Output, inject, signal } from '@angular/core';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
+import { AccountStatus } from '../accounts/account.model';
 import { AccountsService } from '../accounts/accounts.service';
 import { describeError } from '../core/problem-detail';
 
@@ -8,6 +9,16 @@ const amountFormatter = new Intl.NumberFormat('pt-BR', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
+const currencyFormatter = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const dateTimeFormatter = new Intl.DateTimeFormat('pt-BR', {
+  dateStyle: 'short',
+  timeStyle: 'medium',
+});
+
+function formatDateTimeFull(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : dateTimeFormatter.format(date);
+}
 
 type View = 'conta' | 'transferencia' | 'notificacoes';
 export type CashAction = 'deposit' | 'withdraw';
@@ -28,6 +39,23 @@ export interface NexoNotice {
   id: string;
   title: string;
   description: string;
+  read: boolean;
+}
+
+export interface NexoMovementFilters {
+  type: string;
+  from: string;
+  to: string;
+}
+
+export interface NexoReceipt {
+  id: number;
+  occurredAt: string;
+  amountCents: number;
+  fromName: string;
+  fromAccountId: number;
+  toName: string;
+  toAccountId: number;
 }
 
 export interface NexoMovement {
@@ -58,10 +86,18 @@ export class NexoShellComponent {
   @Input({ required: true }) name = '';
   @Input({ required: true }) accountNumber = '';
   @Input({ required: true }) balanceCents = 0;
+  @Input() accountStatus: AccountStatus = 'ACTIVE';
+  @Input() ledgerConsistent: boolean | null = null;
   @Input() movements: NexoMovement[] = [];
   @Input() movementsLoading = false;
+  @Input() movementPage = 0;
+  @Input() movementTotalPages = 0;
+  @Input() movementTotalElements = 0;
+  @Input() movementHasNext = false;
   @Input() notices: NexoNotice[] = [];
   @Input() noticesLoading = false;
+  @Input() unreadCount = 0;
+  @Input() receipt: NexoReceipt | null = null;
   @Input() pending = false;
   @Input() apiError = '';
   @Input() operationStatus = '';
@@ -70,6 +106,11 @@ export class NexoShellComponent {
   @Output() cashRequested = new EventEmitter<{ action: CashAction; amount: string }>();
   @Output() notificationsOpened = new EventEmitter<void>();
   @Output() notificationsRefreshRequested = new EventEmitter<void>();
+  @Output() noticeReadRequested = new EventEmitter<string>();
+  @Output() movementFiltersChanged = new EventEmitter<NexoMovementFilters>();
+  @Output() movementPageChange = new EventEmitter<number>();
+  @Output() receiptClosed = new EventEmitter<void>();
+  @Output() accountStatusToggled = new EventEmitter<void>();
   @Output() logoutRequested = new EventEmitter<void>();
   @Output() viewChanged = new EventEmitter<void>();
 
@@ -86,7 +127,11 @@ export class NexoShellComponent {
   readonly review = signal<TransferReview | null>(null);
   readonly validationError = signal('');
   readonly lookupPending = signal(false);
+  readonly receiptFeedback = signal('');
   showBalance = true;
+  movementType = '';
+  movementFrom = '';
+  movementTo = '';
   private lookupSequence = 0;
 
   readonly transferForm = this.fb.group({
@@ -108,6 +153,10 @@ export class NexoShellComponent {
 
   get currentViewLabel(): string {
     return this.views.find((item) => item.id === this.view)?.label ?? '';
+  }
+
+  get isFrozen(): boolean {
+    return this.accountStatus === 'FROZEN';
   }
 
   initialsOf(name: string): string {
@@ -141,6 +190,66 @@ export class NexoShellComponent {
     this.validationError.set('');
   }
 
+  applyMovementFilters(): void {
+    this.receiptFeedback.set('');
+    this.movementFiltersChanged.emit({
+      type: this.movementType,
+      from: this.movementFrom,
+      to: this.movementTo,
+    });
+  }
+
+  clearMovementFilters(): void {
+    this.movementType = '';
+    this.movementFrom = '';
+    this.movementTo = '';
+    this.movementFiltersChanged.emit({ type: '', from: '', to: '' });
+  }
+
+  copyReceipt(): void {
+    if (!this.receipt) return;
+    const text = this.receiptText(this.receipt);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text)
+        .then(() => this.receiptFeedback.set('Comprovante copiado.'))
+        .catch(() => this.receiptFeedback.set('Não foi possível copiar neste navegador.'));
+    } else {
+      this.receiptFeedback.set('Cópia não disponível neste navegador.');
+    }
+  }
+
+  downloadReceipt(): void {
+    if (!this.receipt) return;
+    const blob = new Blob([this.receiptText(this.receipt)], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `comprovante-transferencia-${this.receipt.id}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+    this.receiptFeedback.set('Comprovante baixado.');
+  }
+
+  private receiptText(receipt: NexoReceipt): string {
+    const when = formatDateTimeFull(receipt.occurredAt);
+    const amount = currencyFormatter.format(receipt.amountCents / 100);
+    return [
+      'Nexo - Comprovante de transferência',
+      '',
+      `ID da transação: ${receipt.id}`,
+      `Data e hora: ${when}`,
+      `Valor: ${amount}`,
+      `Pagador: ${receipt.fromName} (Conta #${receipt.fromAccountId})`,
+      `Recebedor: ${receipt.toName} (Conta #${receipt.toAccountId})`,
+      '',
+      'Documento gerado pelo ambiente demonstrativo da Nexo.',
+    ].join('\n');
+  }
+
+  formatReceiptDate(value: string): string {
+    return formatDateTimeFull(value);
+  }
+
   open(view: View): void {
     if (this.pending) return;
     this.view = view;
@@ -153,6 +262,10 @@ export class NexoShellComponent {
   }
 
   openCash(action: CashAction): void {
+    if (action === 'withdraw' && this.isFrozen) {
+      this.validationError.set('Conta congelada. Reative a conta para sacar.');
+      return;
+    }
     this.cashAction = this.cashAction === action ? null : action;
     this.cashForm.reset({ amount: '' });
     this.validationError.set('');
@@ -175,6 +288,10 @@ export class NexoShellComponent {
   reviewTransfer(): void {
     if (this.pending || this.lookupPending()) return;
     this.validationError.set('');
+    if (this.isFrozen) {
+      this.validationError.set('Conta congelada. Reative a conta para transferir.');
+      return;
+    }
 
     const { recipientKey, amount } = this.transferForm.getRawValue();
     const key = recipientKey.trim();
@@ -224,6 +341,10 @@ export class NexoShellComponent {
 
   submitCash(): void {
     if (!this.cashAction || this.pending) return;
+    if (this.cashAction === 'withdraw' && this.isFrozen) {
+      this.validationError.set('Conta congelada. Reative a conta para sacar.');
+      return;
+    }
     const { amount } = this.cashForm.getRawValue();
     const cents = this.parseCents(amount);
 

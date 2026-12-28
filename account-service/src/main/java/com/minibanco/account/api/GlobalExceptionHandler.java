@@ -1,12 +1,16 @@
 package com.minibanco.account.api;
 
 import com.minibanco.account.exception.AccountForbiddenException;
+import com.minibanco.account.exception.AccountFrozenException;
 import com.minibanco.account.exception.AccountNotFoundException;
+import com.minibanco.account.exception.TransferLimitExceededException;
 import com.minibanco.account.exception.IdempotencyKeyConflictException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidIdempotencyKeyException;
+import com.minibanco.account.exception.InvalidMovementQueryException;
 import com.minibanco.account.exception.InvalidTransferException;
 import com.minibanco.account.exception.InvalidTransferKeyException;
+import com.minibanco.account.exception.OperationLimitExceededException;
 import com.minibanco.account.exception.RecipientNotFoundException;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.http.HttpHeaders;
@@ -49,6 +53,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problem;
     }
 
+    @ExceptionHandler(InvalidMovementQueryException.class)
+    public ProblemDetail handleInvalidMovementQuery(InvalidMovementQueryException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        problem.setTitle("Invalid movement query");
+        return problem;
+    }
+
     @ExceptionHandler(InvalidIdempotencyKeyException.class)
     public ProblemDetail handleInvalidIdempotencyKey(InvalidIdempotencyKeyException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
@@ -71,6 +82,38 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         problem.setProperty("accountId", ex.getAccountId());
         problem.setProperty("balance", ex.getBalance());
         problem.setProperty("requestedAmount", ex.getRequestedAmount());
+        return problem;
+    }
+
+    @ExceptionHandler(AccountFrozenException.class)
+    public ProblemDetail handleAccountFrozen(AccountFrozenException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        problem.setTitle("Account frozen");
+        problem.setProperty("accountId", ex.getAccountId());
+        return problem;
+    }
+
+    @ExceptionHandler(TransferLimitExceededException.class)
+    public ProblemDetail handleTransferLimitExceeded(TransferLimitExceededException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        problem.setTitle("Transfer limit exceeded");
+        problem.setProperty("scope", ex.getScope());
+        problem.setProperty("limit", ex.getLimit());
+        problem.setProperty("attemptedAmount", ex.getAttemptedAmount());
+        return problem;
+    }
+
+    @ExceptionHandler(OperationLimitExceededException.class)
+    public ProblemDetail handleOperationLimitExceeded(OperationLimitExceededException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        problem.setTitle(ex.getTitle());
+        problem.setProperty("operation", ex.getOperation());
+        problem.setProperty("scope", ex.getScope());
+        problem.setProperty("limit", ex.getLimit());
+        problem.setProperty("attemptedAmount", ex.getAttemptedAmount());
         return problem;
     }
 

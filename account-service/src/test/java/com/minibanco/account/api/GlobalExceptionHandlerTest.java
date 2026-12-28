@@ -7,6 +7,7 @@ import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidIdempotencyKeyException;
 import com.minibanco.account.exception.InvalidTransferException;
 import com.minibanco.account.exception.InvalidTransferKeyException;
+import com.minibanco.account.exception.OperationLimitExceededException;
 import com.minibanco.account.exception.RecipientNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
@@ -57,6 +58,21 @@ class GlobalExceptionHandlerTest {
         assertEquals(1L, problem.getProperties().get("accountId"));
         assertEquals(new BigDecimal("70.00"), problem.getProperties().get("balance"));
         assertEquals(new BigDecimal("1000.00"), problem.getProperties().get("requestedAmount"));
+    }
+
+    @Test
+    void shouldMapOperationLimitExceededTo422() {
+        ProblemDetail problem = handler.handleOperationLimitExceeded(
+                new OperationLimitExceededException("WITHDRAWAL", "daily",
+                        new BigDecimal("10000.00"), new BigDecimal("10000.01")));
+
+        assertEquals(422, problem.getStatus());
+        assertEquals("Withdrawal limit exceeded", problem.getTitle());
+        assertEquals("Withdrawal daily limit of 10000.00 would be exceeded", problem.getDetail());
+        assertEquals("WITHDRAWAL", problem.getProperties().get("operation"));
+        assertEquals("daily", problem.getProperties().get("scope"));
+        assertEquals(new BigDecimal("10000.00"), problem.getProperties().get("limit"));
+        assertEquals(new BigDecimal("10000.01"), problem.getProperties().get("attemptedAmount"));
     }
 
     @Test

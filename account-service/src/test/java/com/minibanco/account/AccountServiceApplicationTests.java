@@ -13,7 +13,9 @@ import org.testcontainers.utility.DockerImageName;
 		// O teste de contexto nao precisa de Kafka: desliga a criacao do topico
 		// e o publicador do outbox.
 		"spring.kafka.admin.auto-create=false",
-		"outbox.publisher.enabled=false"
+		"outbox.publisher.enabled=false",
+		// Sem o job agendado: o teste controla o banco e o container pode encerrar.
+		"reconciliation.job.enabled=false"
 })
 @Testcontainers
 class AccountServiceApplicationTests {

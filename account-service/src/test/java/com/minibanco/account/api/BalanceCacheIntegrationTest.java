@@ -5,6 +5,7 @@ import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.repository.IdempotencyRecordRepository;
 import com.minibanco.account.repository.OutboxEventRepository;
+import com.minibanco.account.repository.LedgerEntryRepository;
 import com.minibanco.account.repository.TransferRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,7 +43,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "spring.datasource.password=testcontainers",
         "spring.kafka.admin.auto-create=false",
-        "outbox.publisher.enabled=false"
+        "outbox.publisher.enabled=false",
+		// Sem o job agendado: o teste controla o banco e o container pode encerrar.
+		"reconciliation.job.enabled=false"
 })
 @AutoConfigureMockMvc
 @Testcontainers
@@ -61,6 +64,7 @@ class BalanceCacheIntegrationTest {
     private final AccountRepository accountRepository;
     private final AccountMovementRepository accountMovementRepository;
     private final TransferRepository transferRepository;
+    private final LedgerEntryRepository ledgerEntryRepository;
     private final IdempotencyRecordRepository idempotencyRecordRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final JsonMapper jsonMapper;
@@ -70,6 +74,7 @@ class BalanceCacheIntegrationTest {
                                 AccountRepository accountRepository,
                                 AccountMovementRepository accountMovementRepository,
                                 TransferRepository transferRepository,
+                                LedgerEntryRepository ledgerEntryRepository,
                                 IdempotencyRecordRepository idempotencyRecordRepository,
                                 OutboxEventRepository outboxEventRepository,
                                 JsonMapper jsonMapper,
@@ -78,6 +83,7 @@ class BalanceCacheIntegrationTest {
         this.accountRepository = accountRepository;
         this.accountMovementRepository = accountMovementRepository;
         this.transferRepository = transferRepository;
+        this.ledgerEntryRepository = ledgerEntryRepository;
         this.idempotencyRecordRepository = idempotencyRecordRepository;
         this.outboxEventRepository = outboxEventRepository;
         this.jsonMapper = jsonMapper;
@@ -89,6 +95,7 @@ class BalanceCacheIntegrationTest {
         accountCache.clear();
         idempotencyRecordRepository.deleteAll();
         outboxEventRepository.deleteAll();
+        ledgerEntryRepository.deleteAll();
         accountMovementRepository.deleteAll();
         transferRepository.deleteAll();
         accountRepository.deleteAll();

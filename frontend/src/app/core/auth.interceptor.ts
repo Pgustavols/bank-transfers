@@ -18,9 +18,11 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const auth = inject(AuthService);
   const token = isApiRequest(req.url) ? oauth.getAccessToken() : '';
 
-  const request = token
-    ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } })
-    : req;
+  const headers: Record<string, string> = { 'X-Correlation-Id': crypto.randomUUID() };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  const request = isApiRequest(req.url) ? req.clone({ setHeaders: headers }) : req;
 
   return next(request).pipe(
     catchError((err: unknown) => {

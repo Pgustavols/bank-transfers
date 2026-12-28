@@ -2,6 +2,7 @@ package com.minibanco.notification.messaging;
 
 import com.minibanco.notification.event.TransferCompletedEvent;
 import com.minibanco.notification.service.NotificationService;
+import com.minibanco.notification.service.NotificationStreamService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -19,6 +20,9 @@ class TransferCompletedConsumerTest {
 
     @Mock
     private NotificationService notificationService;
+
+    @Mock
+    private NotificationStreamService notificationStreamService;
 
     @InjectMocks
     private TransferCompletedConsumer consumer;

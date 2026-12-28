@@ -8,6 +8,7 @@ import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.repository.IdempotencyRecordRepository;
 import com.minibanco.account.repository.OutboxEventRepository;
+import com.minibanco.account.repository.LedgerEntryRepository;
 import com.minibanco.account.repository.TransferRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,6 +61,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @SpringBootTest(properties = {
         "spring.datasource.password=testcontainers",
+        "reconciliation.job.enabled=false",
         // Publicador do outbox rodando rapido para o teste nao esperar 1s por evento.
         "outbox.publish-interval-ms=200",
         "spring.kafka.consumer.group-id=transfer-concurrency-test",
@@ -92,6 +94,7 @@ class TransferConcurrencyIntegrationTest {
     private final AccountRepository accountRepository;
     private final AccountMovementRepository accountMovementRepository;
     private final TransferRepository transferRepository;
+    private final LedgerEntryRepository ledgerEntryRepository;
     private final IdempotencyRecordRepository idempotencyRecordRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final TransferService transferService;
@@ -102,6 +105,7 @@ class TransferConcurrencyIntegrationTest {
             AccountRepository accountRepository,
             AccountMovementRepository accountMovementRepository,
             TransferRepository transferRepository,
+            LedgerEntryRepository ledgerEntryRepository,
             IdempotencyRecordRepository idempotencyRecordRepository,
             OutboxEventRepository outboxEventRepository,
             TransferService transferService,
@@ -110,6 +114,7 @@ class TransferConcurrencyIntegrationTest {
         this.accountRepository = accountRepository;
         this.accountMovementRepository = accountMovementRepository;
         this.transferRepository = transferRepository;
+        this.ledgerEntryRepository = ledgerEntryRepository;
         this.idempotencyRecordRepository = idempotencyRecordRepository;
         this.outboxEventRepository = outboxEventRepository;
         this.transferService = transferService;
@@ -122,6 +127,7 @@ class TransferConcurrencyIntegrationTest {
         // transfer e account_movement tem FK para account: apaga os filhos primeiro.
         idempotencyRecordRepository.deleteAll();
         outboxEventRepository.deleteAll();
+        ledgerEntryRepository.deleteAll();
         accountMovementRepository.deleteAll();
         transferRepository.deleteAll();
         accountRepository.deleteAll();

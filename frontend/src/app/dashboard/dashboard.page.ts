@@ -1,12 +1,15 @@
-﻿import { Component, OnInit, inject, signal, viewChild } from '@angular/core';
-import { Account, AccountMovement } from '../accounts/account.model';
+﻿import { Component, OnDestroy, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { Account, AccountMovement, MovementPage, MovementType, Reconciliation } from '../accounts/account.model';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuthService } from '../core/auth.service';
 import { describeError } from '../core/problem-detail';
 import {
   CashAction,
   NexoMovement,
+  NexoMovementFilters,
   NexoNotice,
+  NexoReceipt,
   NexoShellComponent,
   NexoTransfer,
 } from '../nexo/nexo-shell.component';
@@ -82,11 +85,19 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
       <app-nexo-shell
         [name]="acc.holderName"
         [accountNumber]="acc.id.toString()"
+        [accountStatus]="acc.status"
+        [ledgerConsistent]="reconciliation()?.consistent ?? null"
         [balanceCents]="toCents(acc.balance)"
         [movements]="movements()"
         [movementsLoading]="movementsLoading()"
+        [movementPage]="movementPage()"
+        [movementTotalPages]="movementTotalPages()"
+        [movementTotalElements]="movementTotalElements()"
+        [movementHasNext]="movementHasNext()"
         [notices]="notices()"
         [noticesLoading]="noticesLoading()"
+        [unreadCount]="unreadCount()"
+        [receipt]="receipt()"
         [pending]="pending()"
         [apiError]="apiError()"
         [operationStatus]="operationStatus()"
@@ -94,6 +105,11 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
         (cashRequested)="onCash($event)"
         (notificationsOpened)="onNotificationsOpened()"
         (notificationsRefreshRequested)="onNotificationsRefresh()"
+        (noticeReadRequested)="onNoticeRead($event)"
+        (movementFiltersChanged)="onMovementFiltersChanged($event)"
+        (movementPageChange)="onMovementPageChange($event)"
+        (receiptClosed)="receipt.set(null)"
+        (accountStatusToggled)="onAccountStatusToggle()"
         (viewChanged)="onViewChanged()"
         (logoutRequested)="auth.logout()" />
     }
@@ -228,7 +244,7 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyl
     }
   `,
 })
-export class DashboardPage implements OnInit {
+export class DashboardPage implements OnInit, OnDestroy {
   private readonly accountsService = inject(AccountsService);
   private readonly transfersService = inject(TransfersService);
   private readonly notificationsService = inject(NotificationsService);
@@ -236,10 +252,22 @@ export class DashboardPage implements OnInit {
   protected readonly auth = inject(AuthService);
 
   protected readonly account = signal<Account | null>(null);
+  protected readonly reconciliation = signal<Reconciliation | null>(null);
   protected readonly movements = signal<NexoMovement[]>([]);
+  protected readonly movementPage = signal(0);
+  protected readonly movementTotalPages = signal(0);
+  protected readonly movementTotalElements = signal(0);
+  protected readonly movementHasNext = signal(false);
+  protected readonly movementFilters = signal<NexoMovementFilters>({ type: '', from: '', to: '' });
   protected readonly notices = signal<NexoNotice[]>([]);
+  protected readonly unreadCount = computed(
+    () => this.notices().filter((notice) => !notice.read).length,
+  );
+  protected readonly receipt = signal<NexoReceipt | null>(null);
   protected readonly movementsLoading = signal(false);
   protected readonly noticesLoading = signal(false);
+  private streamSubscription: Subscription | null = null;
+  private streamStarted = false;
   protected readonly pending = signal(false);
   protected readonly apiError = signal('');
   protected readonly operationStatus = signal('');
@@ -252,6 +280,10 @@ export class DashboardPage implements OnInit {
     this.load();
   }
 
+  ngOnDestroy(): void {
+    this.streamSubscription?.unsubscribe();
+  }
+
   protected load(): void {
     this.loading.set(true);
     this.fatalError.set('');
@@ -260,6 +292,9 @@ export class DashboardPage implements OnInit {
         this.account.set(account);
         this.loading.set(false);
         this.loadMovements(account.id);
+        this.loadReconciliation(account.id);
+        this.loadNotifications();
+        this.startNotificationStream();
       },
       error: (e) => {
         this.loading.set(false);
@@ -268,11 +303,64 @@ export class DashboardPage implements OnInit {
     });
   }
 
-  protected loadMovements(accountId: number): void {
+  private startNotificationStream(): void {
+    if (this.streamStarted) {
+      return;
+    }
+    this.streamStarted = true;
+    this.streamSubscription = this.notificationsService.stream().subscribe({
+      next: (notification) => this.onNotificationReceived(notification),
+    });
+  }
+
+  private onNotificationReceived(notification: Notification): void {
+    const acc = this.account();
+    if (!acc) {
+      return;
+    }
+    const incoming = toNotice(notification, acc.id);
+    this.notices.update((items) => {
+      const existing = items.find((item) => item.id === incoming.id);
+      const next = existing?.read ? { ...incoming, read: true } : incoming;
+      return [next, ...items.filter((item) => item.id !== incoming.id)];
+    });
+    if (notification.fromAccountId === acc.id || notification.toAccountId === acc.id) {
+      this.refreshAccount();
+      this.loadMovements(acc.id);
+    }
+  }
+
+  protected onNoticeRead(id: string): void {
+    const numericId = Number(id);
+    if (!Number.isFinite(numericId)) {
+      return;
+    }
+    this.notificationsService.markRead(numericId).subscribe({
+      next: (notification) => {
+        this.notices.update((items) => items.map((item) =>
+          item.id === String(notification.id) ? { ...item, read: true } : item,
+        ));
+      },
+      error: (e) => this.apiError.set(describeError(e)),
+    });
+  }
+
+  protected loadMovements(accountId: number, page = this.movementPage()): void {
+    const filters = this.movementFilters();
     this.movementsLoading.set(true);
-    this.accountsService.movements(accountId).subscribe({
-      next: (items) => {
-        this.movements.set(items.map(toMovement));
+    this.accountsService.movements(accountId, {
+      page,
+      size: 10,
+      type: filters.type as MovementType | '',
+      from: startOfDayIso(filters.from),
+      to: endOfDayIso(filters.to),
+    }).subscribe({
+      next: (result: MovementPage) => {
+        this.movements.set(result.content.map(toMovement));
+        this.movementPage.set(result.page);
+        this.movementTotalPages.set(result.totalPages);
+        this.movementTotalElements.set(result.totalElements);
+        this.movementHasNext.set(result.hasNext);
         this.movementsLoading.set(false);
       },
       error: (e) => {
@@ -280,6 +368,22 @@ export class DashboardPage implements OnInit {
         this.apiError.set(describeError(e));
       },
     });
+  }
+
+  protected onMovementFiltersChanged(filters: NexoMovementFilters): void {
+    this.movementFilters.set(filters);
+    this.apiError.set('');
+    const acc = this.account();
+    if (acc) {
+      this.loadMovements(acc.id, 0);
+    }
+  }
+
+  protected onMovementPageChange(page: number): void {
+    const acc = this.account();
+    if (acc && page >= 0) {
+      this.loadMovements(acc.id, page);
+    }
   }
 
   protected onViewChanged(): void {
@@ -344,6 +448,7 @@ export class DashboardPage implements OnInit {
         this.operationStatus.set(event.action === 'deposit' ? 'Depósito realizado.' : 'Saque realizado.');
         this.shell()?.finishCash();
         this.loadMovements(account.id);
+        this.loadReconciliation(account.id);
       },
       // Saldo insuficiente (422), validacao (400) e afins chegam como ProblemDetail.
       error: (e) => {
@@ -368,14 +473,24 @@ export class DashboardPage implements OnInit {
     const idempotencyKey = this.pendingTransferKey.key;
 
     this.transfersService.transfer(acc.id, event.recipientId, Number(event.amount), idempotencyKey).subscribe({
-      next: () => {
+      next: (transfer) => {
         this.pendingTransferKey = null;
         this.pending.set(false);
         this.operationStatus.set('Transferência realizada.');
+        this.receipt.set({
+          id: transfer.id,
+          occurredAt: transfer.createdAt,
+          amountCents: Math.round(transfer.amount * 100),
+          fromName: transfer.fromHolderName ?? acc.holderName,
+          fromAccountId: transfer.fromAccountId,
+          toName: transfer.toHolderName ?? `Conta #${transfer.toAccountId}`,
+          toAccountId: transfer.toAccountId,
+        });
         // So sai da revisao depois que o back-end confirmou.
         this.shell()?.finishTransfer();
         this.refreshAccount();
-        this.loadMovements(acc.id);
+        this.loadMovements(acc.id, 0);
+        this.loadReconciliation(acc.id);
       },
       error: (e) => {
         this.pending.set(false);
@@ -388,9 +503,45 @@ export class DashboardPage implements OnInit {
     return Math.round(balance * 100);
   }
 
+  protected onAccountStatusToggle(): void {
+    const acc = this.account();
+    if (!acc || this.pending()) return;
+    this.pending.set(true);
+    this.apiError.set('');
+    this.operationStatus.set('');
+    const request = acc.status === 'FROZEN'
+      ? this.accountsService.activate(acc.id)
+      : this.accountsService.freeze(acc.id);
+    request.subscribe({
+      next: (account) => {
+        this.account.set(account);
+        this.pending.set(false);
+        this.operationStatus.set(
+          account.status === 'FROZEN'
+            ? 'Conta congelada: saques e transferências enviadas estão bloqueados.'
+            : 'Conta reativada: operações liberadas.',
+        );
+      },
+      error: (e) => {
+        this.pending.set(false);
+        this.apiError.set(describeError(e));
+      },
+    });
+  }
+
+  private loadReconciliation(accountId: number): void {
+    this.accountsService.reconciliation(accountId).subscribe({
+      next: (result) => this.reconciliation.set(result),
+      error: () => this.reconciliation.set(null),
+    });
+  }
+
   private refreshAccount(): void {
     this.accountsService.ensureAccount().subscribe({
-      next: (account) => this.account.set(account),
+      next: (account) => {
+        this.account.set(account);
+        this.loadReconciliation(account.id);
+      },
       error: (e) => this.apiError.set(describeError(e)),
     });
   }
@@ -399,6 +550,18 @@ export class DashboardPage implements OnInit {
 function formatDateTime(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '' : dateTime.format(date);
+}
+
+function startOfDayIso(value: string): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+function endOfDayIso(value: string): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(`${value}T23:59:59.999`);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
 function toMovement(movement: AccountMovement): NexoMovement {
@@ -456,5 +619,6 @@ function toNotice(notification: Notification, accountId: number): NexoNotice {
     description: incoming
       ? `Da conta #${notification.fromAccountId} · ${when}`
       : `Para a conta #${notification.toAccountId} · ${when}`,
+    read: notification.readAt !== null,
   };
 }

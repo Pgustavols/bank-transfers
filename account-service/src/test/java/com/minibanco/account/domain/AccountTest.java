@@ -1,5 +1,6 @@
 package com.minibanco.account.domain;
 
+import com.minibanco.account.exception.AccountFrozenException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import org.junit.jupiter.api.Test;
 
@@ -108,5 +109,34 @@ class AccountTest {
         account.assignTransferKeyIfAbsent("Paulo@Example.com");
 
         assertEquals("paulo@example.com", account.getTransferKey());
+    }
+
+    @Test
+    void shouldStartActiveAndFreezeBlocksDebitButKeepsBalance() {
+        Account account = new Account("Paulo Gustavo", "user-1");
+        account.credit(new BigDecimal("100.00"));
+
+        assertEquals(AccountStatus.ACTIVE, account.getStatus());
+
+        account.freeze();
+
+        assertEquals(AccountStatus.FROZEN, account.getStatus());
+        assertThrows(AccountFrozenException.class, () -> account.debit(new BigDecimal("10.00")));
+        assertEquals(0, new BigDecimal("100.00").compareTo(account.getBalance()));
+    }
+
+    @Test
+    void shouldStillAllowCreditWhileFrozenAndAllowDebitAfterActivate() {
+        Account account = new Account("Paulo Gustavo", "user-1");
+        account.freeze();
+
+        account.credit(new BigDecimal("50.00"));
+        assertEquals(0, new BigDecimal("50.00").compareTo(account.getBalance()));
+
+        account.activate();
+        account.debit(new BigDecimal("20.00"));
+
+        assertEquals(AccountStatus.ACTIVE, account.getStatus());
+        assertEquals(0, new BigDecimal("30.00").compareTo(account.getBalance()));
     }
 }

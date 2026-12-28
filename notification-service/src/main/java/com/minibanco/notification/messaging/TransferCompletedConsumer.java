@@ -2,7 +2,9 @@ package com.minibanco.notification.messaging;
 
 import com.minibanco.notification.api.dto.NotificationResponse;
 import com.minibanco.notification.event.TransferCompletedEvent;
+import com.minibanco.notification.logging.CorrelationId;
 import com.minibanco.notification.service.NotificationService;
+import com.minibanco.notification.service.NotificationStreamService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.BackOff;
@@ -30,9 +32,12 @@ public class TransferCompletedConsumer {
     private static final Logger log = LoggerFactory.getLogger(TransferCompletedConsumer.class);
 
     private final NotificationService notificationService;
+    private final NotificationStreamService notificationStreamService;
 
-    public TransferCompletedConsumer(NotificationService notificationService) {
+    public TransferCompletedConsumer(NotificationService notificationService,
+                                     NotificationStreamService notificationStreamService) {
         this.notificationService = notificationService;
+        this.notificationStreamService = notificationStreamService;
     }
 
     /**
@@ -48,9 +53,21 @@ public class TransferCompletedConsumer {
             topicSuffixingStrategy = TopicSuffixingStrategy.SUFFIX_WITH_INDEX_VALUE)
     @KafkaListener(topics = TransferCompletedEvent.TOPIC,
             groupId = "${spring.kafka.consumer.group-id}")
-    public void onTransferCompleted(TransferCompletedEvent event) {
-        NotificationResponse saved = notificationService.record(event);
-        log.info("Notification {} recorded for transfer {}", saved.id(), saved.transferId());
+    public void onTransferCompleted(
+            TransferCompletedEvent event,
+            @Header(name = CorrelationId.HEADER, required = false) byte[] correlationHeader) {
+        String correlationId = correlationHeader == null || correlationHeader.length == 0
+                ? "transfer-" + event.transferId()
+                : new String(correlationHeader, StandardCharsets.UTF_8);
+        CorrelationId.set(correlationId);
+        try {
+            NotificationResponse saved = notificationService.record(event);
+            notificationStreamService.publish(saved);
+            log.info("Notification {} recorded for transfer {} (correlationId={})",
+                    saved.id(), saved.transferId(), correlationId);
+        } finally {
+            CorrelationId.clear();
+        }
     }
 
     /**

@@ -113,6 +113,9 @@ npm run build
 - **Conta única (Etapa 17):** cada usuário tem uma conta, criada no primeiro acesso por `POST /accounts/me` com o titular vindo do token (`name`). Não existe endpoint para criar outra conta. Saque em `POST /accounts/{id}/withdrawals` (com `Idempotency-Key`).
 - **Transferência por chave (Etapa 18):** a conta guarda `transfer_key` normalizada (claim `email` ou, sem ele, `preferred_username`; índice único filtrado). `GET /accounts/lookup?key=...` busca pontualmente um destinatário e devolve apenas `id` e `holderName` (`404` se não existir, `422` para a própria conta); não existe listagem pública de contas.
 - **Cache (Etapa 16):** cache local Caffeine de `AccountResponse` por id e dono em `AccountCache`, com TTL curto e geração contra leitura velha. Toda escrita que altera saldo (depósito, saque, transferência) chama `accountCache.evict(id)` depois do commit; leitura em cache ainda valida o dono contra o token (ADR 0014).
+- **Correlation ID (Etapa 19):** `X-Correlation-Id` gerado no Angular, normalizado no `CorrelationIdFilter` dos dois serviços e colocado no MDC (`correlationId`); a transferência grava em `outbox_event.correlation_id`, o publicador repassa como header Kafka e o consumidor devolve ao MDC. Padrão de log usa `%X{correlationId}` (ADR 0016).
+- **Limites e status (Etapa 20):** `TransferLimits` valida valor máximo por transferência e soma diária (`sumOutgoingBetween`) antes de debitar; `CashLimits` faz o mesmo para depósito e saque usando `sumAmountByAccountAndTypeBetween`, com o mesmo fuso configurável. `Account.status` (`ACTIVE`/`FROZEN`) é regra de domínio: `Account.debit` chama `assertNotFrozen()`; congelada recusa saque/transferência enviada com 422 (com precedência sobre limites e saldo), mas aceita depósito/recebimento. O dono usa `POST /accounts/{id}/freeze` e `/activate` (ADR 0017).
+- **Ledger e conciliação (Etapa 21):** `ledger_entry` é append-only (`@Immutable`) e cada operação grava duas linhas com o mesmo `transaction_ref` e soma zero via `LedgerService` (`Propagation.MANDATORY`, mesma transação do saldo). O saldo em `account` continua sendo leitura rápida; `GET /accounts/{id}/reconciliation` e `ReconciliationJob` comparam saldo × soma do ledger e logam divergências sem corrigir (ADR 0018).
 
 ## Testes
 
@@ -161,6 +164,10 @@ Ordem deliberada:
 - [x] 15. Frontend Angular mínimo: login pelo Keycloak, contas, depósito e transferência (mostrando os erros `ProblemDetail` da API) e lista de notificações. Exige CORS no Spring e `GET /notifications` no notification-service. Depois, atualizar o README com um GIF
 - [x] 17. Cadastro self-service no Keycloak, conta única automática, saque e diretório de destinos (pós-Etapa 15)
 - [x] 18. Transferência por chave/e-mail: chave na conta, busca pontual `GET /accounts/lookup` e campo de destinatário por e-mail/usuário no frontend (substitui o diretório público)
+- [x] 18.1 Comprovante de transferência, extrato paginado/filtrado, notificações em tempo real (SSE) e leitura por usuário
+- [x] 19. Correlation ID ponta a ponta (HTTP, outbox, Kafka e logs)
+- [x] 20. Limites de transferência (por operação e diário) e status da conta `ACTIVE`/`FROZEN`
+- [x] 21. Ledger de partidas dobradas imutável, conciliação por conta e job periódico
 
 **Opcional (se sobrar tempo)**
 
@@ -172,14 +179,15 @@ Registrar em `docs/adr/` um arquivo curto por decisão relevante (contexto, deci
 
 1. Lock otimista (`@Version`) em vez de lock pessimista
 2. SQL Server como banco
-3. Saldo direto na conta, e não ledger de dupla entrada (num banco real, o ledger seria preferível; ficou fora do escopo)
+3. Saldo direto na conta (ADR 0003), complementado depois pelo ledger de partidas dobradas e conciliação (ADR 0018)
 4. Kafka para notificações e por que outbox
 5. Keycloak para OAuth2 e autorização por dono
 6. Idempotência nas operações que movimentam dinheiro
+7. Correlation ID ponta a ponta (ADR 0016), limites/status da conta (ADR 0017) e ledger/conciliação (ADR 0018)
 
 ## Fora do escopo (deliberado)
 
-Ledger de dupla entrada, job de reconciliação, correlation id e métricas avançadas, testes de contrato. Citar na seção "o que eu faria diferente" do README, sem implementar.
+Métricas avançadas (Micrometer/Prometheus/OpenTelemetry), testes de contrato, fechamento diário e plano de contas completo do ledger. Citar na seção "o que eu faria diferente" do README, sem implementar.
 
 ## Como o Claude deve trabalhar aqui
 

@@ -9,9 +9,11 @@ import com.minibanco.account.domain.OutboxEvent;
 import com.minibanco.account.domain.Transfer;
 import com.minibanco.account.event.TransferCompletedEvent;
 import com.minibanco.account.exception.AccountForbiddenException;
+import com.minibanco.account.exception.AccountFrozenException;
 import com.minibanco.account.exception.AccountNotFoundException;
 import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidTransferException;
+import com.minibanco.account.exception.TransferLimitExceededException;
 import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
 import com.minibanco.account.repository.OutboxEventRepository;
@@ -37,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -68,6 +71,12 @@ class TransferServiceTest {
 
     @Mock
     private AccountCache accountCache;
+
+    @Mock
+    private TransferLimits transferLimits;
+
+    @Mock
+    private LedgerService ledgerService;
 
     @InjectMocks
     private TransferService transferService;
@@ -165,6 +174,7 @@ class TransferServiceTest {
         assertEquals(TransferCompletedEvent.TOPIC, outboxEvent.getEventType());
         assertEquals(7L, outboxEvent.getAggregateId());
         assertEquals("{\"transferId\":7}", outboxEvent.getPayload());
+        assertNotNull(outboxEvent.getCorrelationId());
         assertFalse(outboxEvent.isPublished());
     }
 
@@ -231,6 +241,46 @@ class TransferServiceTest {
 
         verifyNoInteractions(accountRepository, transferRepository, accountMovementRepository,
                 outboxEventRepository, jsonMapper);
+    }
+
+    @Test
+    void shouldRejectTransferFromFrozenAccountWithoutMovingMoney() {
+        asOwner();
+        runIdempotentOperation();
+        Account from = accountWithBalance("From", "100.00");
+        from.freeze();
+        ReflectionTestUtils.setField(from, "id", 1L);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
+
+        assertThrows(AccountFrozenException.class, () -> transferService.transfer(
+                new CreateTransferRequest(1L, 2L, new BigDecimal("10.00")), "transfer-frozen"));
+
+        verify(accountRepository, never()).findById(2L);
+        verify(transferRepository, never()).save(any(Transfer.class));
+        verifyNoInteractions(accountMovementRepository, outboxEventRepository, jsonMapper, accountCache);
+        assertEquals(0, new BigDecimal("100.00").compareTo(from.getBalance()));
+    }
+
+    @Test
+    void shouldRejectTransferAboveDailyLimitAndPropagateLimitError() {
+        asOwner();
+        runIdempotentOperation();
+        Account from = accountWithBalance("From", "1000.00");
+        ReflectionTestUtils.setField(from, "id", 1L);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
+        doThrow(new TransferLimitExceededException("daily", new BigDecimal("100.00"),
+                new BigDecimal("150.00")))
+                .when(transferLimits).checkDaily(any(), any());
+
+        TransferLimitExceededException ex = assertThrows(TransferLimitExceededException.class,
+                () -> transferService.transfer(
+                        new CreateTransferRequest(1L, 2L, new BigDecimal("50.00")), "transfer-daily"));
+
+        assertEquals("daily", ex.getScope());
+        verify(accountRepository, never()).findById(2L);
+        verify(transferRepository, never()).save(any(Transfer.class));
+        verifyNoInteractions(accountMovementRepository, outboxEventRepository, jsonMapper, accountCache);
+        assertEquals(0, new BigDecimal("1000.00").compareTo(from.getBalance()));
     }
 
     @Test

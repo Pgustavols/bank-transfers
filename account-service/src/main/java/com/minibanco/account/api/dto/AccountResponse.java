@@ -1,6 +1,7 @@
 package com.minibanco.account.api.dto;
 
 import com.minibanco.account.domain.Account;
+import com.minibanco.account.domain.AccountStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
@@ -25,8 +26,16 @@ public record AccountResponse(
         @Schema(description = "Saldo atual", example = "70.00")
         BigDecimal balance,
 
+        @Schema(description = "Status operacional da conta", example = "ACTIVE")
+        AccountStatus status,
+
         @Schema(description = "Data de criacao (UTC)", example = "2026-12-08T00:09:11Z")
         Instant createdAt) {
+
+    public AccountResponse {
+        // Respostas antigas gravadas no idempotency_record nao tinham status.
+        status = status == null ? AccountStatus.ACTIVE : status;
+    }
 
     public static AccountResponse from(Account account) {
         return new AccountResponse(
@@ -34,6 +43,7 @@ public record AccountResponse(
                 account.getHolderName(),
                 account.getOwnerSubject(),
                 account.getBalance(),
+                account.getStatus(),
                 account.getCreatedAt());
     }
 }

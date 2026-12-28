@@ -1,9 +1,12 @@
 package com.minibanco.account.domain;
 
+import com.minibanco.account.exception.AccountFrozenException;
 import com.minibanco.account.exception.InsufficientFundsException;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -47,6 +50,14 @@ public class Account {
 
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal balance;
+
+    /**
+     * Situacao operacional: ACTIVE ou FROZEN. Conta congelada recusa saidas
+     * (saque e transferencia enviada), mas continua aceitando entradas.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private AccountStatus status = AccountStatus.ACTIVE;
 
     /**
      * Lock otimista: o Hibernate incrementa este valor a cada UPDATE e falha
@@ -125,10 +136,32 @@ public class Account {
      */
     public void debit(BigDecimal amount) {
         requirePositive(amount);
+        assertNotFrozen();
         if (balance.compareTo(amount) < 0) {
             throw new InsufficientFundsException(id, balance, amount);
         }
         this.balance = this.balance.subtract(amount);
+    }
+
+    /** Recusa qualquer saida (saque/transferencia enviada) de conta congelada. */
+    public void assertNotFrozen() {
+        if (status == AccountStatus.FROZEN) {
+            throw new AccountFrozenException(id);
+        }
+    }
+
+    /** Congela a conta. Idempotente: chamar novamente mantem o estado. */
+    public void freeze() {
+        this.status = AccountStatus.FROZEN;
+    }
+
+    /** Reativa a conta. Idempotente: chamar novamente mantem o estado. */
+    public void activate() {
+        this.status = AccountStatus.ACTIVE;
+    }
+
+    public boolean isFrozen() {
+        return status == AccountStatus.FROZEN;
     }
 
     /** Credita o valor da conta. */
@@ -161,6 +194,10 @@ public class Account {
 
     public BigDecimal getBalance() {
         return balance;
+    }
+
+    public AccountStatus getStatus() {
+        return status;
     }
 
     public Long getVersion() {
