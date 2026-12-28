@@ -47,19 +47,22 @@ public class AccountService {
     private final IdempotencyService idempotencyService;
     private final AccountCache accountCache;
     private final LedgerService ledgerService;
+    private final CashLimits cashLimits;
 
     public AccountService(AccountRepository accountRepository,
                           AccountMovementRepository accountMovementRepository,
                           CurrentUser currentUser,
                           IdempotencyService idempotencyService,
                           AccountCache accountCache,
-                          LedgerService ledgerService) {
+                          LedgerService ledgerService,
+                          CashLimits cashLimits) {
         this.accountRepository = accountRepository;
         this.accountMovementRepository = accountMovementRepository;
         this.currentUser = currentUser;
         this.idempotencyService = idempotencyService;
         this.accountCache = accountCache;
         this.ledgerService = ledgerService;
+        this.cashLimits = cashLimits;
     }
 
     /**
@@ -101,6 +104,11 @@ public class AccountService {
         AccountResponse response = idempotencyService.execute(idempotencyKey, fingerprint,
                 AccountResponse.class, () -> {
                     Account account = findOwnedAccount(id);
+                    cashLimits.checkDepositPerOperation(amount);
+                    BigDecimal depositedToday = accountMovementRepository
+                            .sumAmountByAccountAndTypeBetween(account.getId(), MovementType.DEPOSIT,
+                                    cashLimits.dayStart(), cashLimits.dayEnd());
+                    cashLimits.checkDepositDaily(depositedToday, amount);
                     // Entidade gerenciada: o Hibernate detecta a mudanca de saldo no commit.
                     account.credit(amount);
                     accountMovementRepository.save(AccountMovement.deposit(account.getId(), amount));
@@ -119,6 +127,13 @@ public class AccountService {
         AccountResponse response = idempotencyService.execute(idempotencyKey, fingerprint,
                 AccountResponse.class, () -> {
                     Account account = findOwnedAccount(id);
+                    // Conta congelada tem precedencia sobre limite/saldo.
+                    account.assertNotFrozen();
+                    cashLimits.checkWithdrawalPerOperation(amount);
+                    BigDecimal withdrawnToday = accountMovementRepository
+                            .sumAmountByAccountAndTypeBetween(account.getId(), MovementType.WITHDRAWAL,
+                                    cashLimits.dayStart(), cashLimits.dayEnd());
+                    cashLimits.checkWithdrawalDaily(withdrawnToday, amount);
                     // debit() recusa saldo insuficiente com 422 antes de gravar.
                     account.debit(amount);
                     accountMovementRepository.save(AccountMovement.withdrawal(account.getId(), amount));

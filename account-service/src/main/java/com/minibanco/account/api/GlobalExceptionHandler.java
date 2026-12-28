@@ -10,6 +10,7 @@ import com.minibanco.account.exception.InvalidIdempotencyKeyException;
 import com.minibanco.account.exception.InvalidMovementQueryException;
 import com.minibanco.account.exception.InvalidTransferException;
 import com.minibanco.account.exception.InvalidTransferKeyException;
+import com.minibanco.account.exception.OperationLimitExceededException;
 import com.minibanco.account.exception.RecipientNotFoundException;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.http.HttpHeaders;
@@ -98,6 +99,18 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
         problem.setTitle("Transfer limit exceeded");
+        problem.setProperty("scope", ex.getScope());
+        problem.setProperty("limit", ex.getLimit());
+        problem.setProperty("attemptedAmount", ex.getAttemptedAmount());
+        return problem;
+    }
+
+    @ExceptionHandler(OperationLimitExceededException.class)
+    public ProblemDetail handleOperationLimitExceeded(OperationLimitExceededException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        problem.setTitle(ex.getTitle());
+        problem.setProperty("operation", ex.getOperation());
         problem.setProperty("scope", ex.getScope());
         problem.setProperty("limit", ex.getLimit());
         problem.setProperty("attemptedAmount", ex.getAttemptedAmount());

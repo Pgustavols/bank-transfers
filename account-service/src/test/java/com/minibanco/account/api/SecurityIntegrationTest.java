@@ -238,6 +238,14 @@ class SecurityIntegrationTest {
                         .content("{\"amount\": 10.00}"))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(content().string(containsString("Account frozen")));
+        // Conta congelada tem precedencia sobre o limite por operacao.
+        mockMvc.perform(post("/accounts/{id}/withdrawals", ownerId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "withdraw-while-frozen-over-limit")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 5000.01}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(content().string(containsString("Account frozen")));
         mockMvc.perform(post("/transfers")
                         .with(tokenFor(OWNER))
                         .header("Idempotency-Key", "transfer-while-frozen")
@@ -314,6 +322,72 @@ class SecurityIntegrationTest {
         Account to = accountRepository.findById(otherId).orElseThrow();
         assertEquals(0, new BigDecimal("10000.00").compareTo(from.getBalance()));
         assertEquals(0, new BigDecimal("10000.00").compareTo(to.getBalance()));
+    }
+
+    @Test
+    void shouldEnforcePerOperationAndDailyDepositAndWithdrawalLimits() throws Exception {
+        long accountId = createAccount(OWNER, "Paulo Gustavo");
+
+        mockMvc.perform(post("/accounts/{id}/deposits", accountId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "deposit-above-max")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 50000.01}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.title").value("Deposit limit exceeded"))
+                .andExpect(jsonPath("$.operation").value("DEPOSIT"))
+                .andExpect(jsonPath("$.scope").value("per_operation"));
+
+        for (int i = 1; i <= 2; i++) {
+            mockMvc.perform(post("/accounts/{id}/deposits", accountId)
+                            .with(tokenFor(OWNER))
+                            .header("Idempotency-Key", "deposit-daily-" + i)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"amount\": 50000.00}"))
+                    .andExpect(status().isOk());
+        }
+
+        mockMvc.perform(post("/accounts/{id}/deposits", accountId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "deposit-daily-over")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 0.01}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.title").value("Deposit limit exceeded"))
+                .andExpect(jsonPath("$.operation").value("DEPOSIT"))
+                .andExpect(jsonPath("$.scope").value("daily"));
+
+        mockMvc.perform(post("/accounts/{id}/withdrawals", accountId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "withdrawal-above-max")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 5000.01}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.title").value("Withdrawal limit exceeded"))
+                .andExpect(jsonPath("$.operation").value("WITHDRAWAL"))
+                .andExpect(jsonPath("$.scope").value("per_operation"));
+
+        for (int i = 1; i <= 2; i++) {
+            mockMvc.perform(post("/accounts/{id}/withdrawals", accountId)
+                            .with(tokenFor(OWNER))
+                            .header("Idempotency-Key", "withdrawal-daily-" + i)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"amount\": 5000.00}"))
+                    .andExpect(status().isOk());
+        }
+
+        mockMvc.perform(post("/accounts/{id}/withdrawals", accountId)
+                        .with(tokenFor(OWNER))
+                        .header("Idempotency-Key", "withdrawal-daily-over")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\": 0.01}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.title").value("Withdrawal limit exceeded"))
+                .andExpect(jsonPath("$.operation").value("WITHDRAWAL"))
+                .andExpect(jsonPath("$.scope").value("daily"));
+
+        Account account = accountRepository.findById(accountId).orElseThrow();
+        assertEquals(0, new BigDecimal("90000.00").compareTo(account.getBalance()));
     }
 
     @Test

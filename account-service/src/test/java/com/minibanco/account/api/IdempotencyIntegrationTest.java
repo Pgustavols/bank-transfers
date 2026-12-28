@@ -127,6 +127,30 @@ class IdempotencyIntegrationTest {
     }
 
     @Test
+    void shouldReplayDepositAfterDailyLimitReachedWithoutReevaluatingLimits() throws Exception {
+        long accountId = createAccount(OWNER, "Alice");
+
+        MvcResult first = performDeposit(OWNER, accountId, "deposit-daily-a", "50000.00");
+        assertEquals(200, first.getResponse().getStatus());
+        MvcResult second = performDeposit(OWNER, accountId, "deposit-daily-b", "50000.00");
+        assertEquals(200, second.getResponse().getStatus());
+
+        MvcResult overLimit = performDeposit(OWNER, accountId, "deposit-daily-c", "0.01");
+        assertProblem(overLimit, 422, "Deposit limit exceeded",
+                "Deposit daily limit of 100000.00 would be exceeded");
+
+        // A chave original continua devolvendo o resultado, mesmo com o limite diario cheio.
+        MvcResult repeated = performDeposit(OWNER, accountId, "deposit-daily-a", "50000.00");
+        assertEquals(200, repeated.getResponse().getStatus());
+        assertArrayEquals(first.getResponse().getContentAsByteArray(),
+                repeated.getResponse().getContentAsByteArray(),
+                "a repeticao deve devolver exatamente o corpo original");
+
+        assertEquals(0, new BigDecimal("100000.00").compareTo(reloadBalance(accountId)));
+        assertEquals(2, idempotencyRecordRepository.count());
+    }
+
+    @Test
     void shouldRejectSameIdempotencyKeyWithDifferentDepositBody() throws Exception {
         long accountId = createAccount(OWNER, "Alice");
         assertEquals(200, performDeposit(OWNER, accountId, "deposit-key-2", "25.50")

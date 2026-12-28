@@ -82,10 +82,12 @@ os trade-offs estão registrados nos [ADRs](docs/adr/README.md).
   que movimentam dinheiro.
 - **Autorização por dono:** operar ou consultar a conta de outra pessoa
   devolve `403`.
-- **Limites e status da conta:** limite configurável por transferência e diário
-  (padrão R$ 5.000,00 e R$ 10.000,00, dia civil em `America/Sao_Paulo`) e
-  status `ACTIVE`/`FROZEN`; o dono congela/reativa a conta, e conta congelada
-  recusa saque e transferência enviada, mas continua recebendo (ADR 0017).
+- **Limites e status da conta:** limites configuráveis por operação e diários
+  para transferência (R$ 5.000,00 / R$ 10.000,00), depósito (R$ 50.000,00 /
+  R$ 100.000,00) e saque (R$ 5.000,00 / R$ 10.000,00), com dia civil em
+  `America/Sao_Paulo`; status `ACTIVE`/`FROZEN`, e conta congelada recusa
+  saque e transferência enviada (com precedência sobre limites e saldo), mas
+  continua recebendo (ADR 0017).
 - **Ledger de partidas dobradas:** toda operação grava lançamentos imutáveis
   com soma zero e o mesmo `transaction_ref` na transação do saldo; há endpoint
   de conciliação por conta e job periódico comparando saldo × ledger
@@ -146,7 +148,9 @@ Variáveis usadas:
 | `KEYCLOAK_ISSUER_URI`, `KEYCLOAK_JWK_SET_URI`, `KEYCLOAK_TOKEN_URI` | não | padrões apontam para `http://localhost:8082/realms/minibanco`; no Compose/K8s o JWK set usa o DNS interno |
 | `CORS_ALLOWED_ORIGINS` | não | padrão `http://localhost:4200`; nunca use `*` |
 | `ACCOUNT_CACHE_MAX_SIZE`, `ACCOUNT_CACHE_TTL_SECONDS` | não | cache local Caffeine do `account-service`: padrões `1000` contas e `60` segundos |
-| `LIMITS_TRANSFER_MAX_AMOUNT`, `LIMITS_TRANSFER_DAILY_MAX_AMOUNT`, `LIMITS_TRANSFER_DAY_ZONE` | não | limites por transferência/diário e fuso do dia civil: padrões `5000.00`, `10000.00` e `America/Sao_Paulo` |
+| `LIMITS_TRANSFER_MAX_AMOUNT`, `LIMITS_TRANSFER_DAILY_MAX_AMOUNT`, `LIMITS_TRANSFER_DAY_ZONE` | não | limites por transferência/diário e fuso do dia civil (compartilhado com depósito e saque): padrões `5000.00`, `10000.00` e `America/Sao_Paulo` |
+| `LIMITS_DEPOSIT_MAX_AMOUNT`, `LIMITS_DEPOSIT_DAILY_MAX_AMOUNT` | não | limites por depósito e diário: padrões `50000.00` e `100000.00` |
+| `LIMITS_WITHDRAWAL_MAX_AMOUNT`, `LIMITS_WITHDRAWAL_DAILY_MAX_AMOUNT` | não | limites por saque e diário: padrões `5000.00` e `10000.00` |
 | `RECONCILIATION_JOB_ENABLED`, `RECONCILIATION_JOB_INTERVAL_MS`, `RECONCILIATION_JOB_INITIAL_DELAY_MS` | não | job periódico de conciliação saldo × ledger: habilitado por padrão, a cada 5 minutos |
 
 ### 2. Aplicação completa no Docker Compose
@@ -396,6 +400,7 @@ extras: `errors` (mapa campo → mensagem em erros de validação), `accountId`,
 | `409` | `Idempotency key conflict` | Mesma `Idempotency-Key` reutilizada com outro corpo/endpoint |
 | `422` | `Account frozen` | Saque ou transferência enviada por conta `FROZEN` (inclui `accountId`) |
 | `422` | `Transfer limit exceeded` | Valor acima do limite por transferência ou do limite diário (inclui `scope`, `limit` e `attemptedAmount`) |
+| `422` | `Deposit limit exceeded` / `Withdrawal limit exceeded` | Depósito ou saque acima do limite por operação ou do limite diário (inclui `operation`, `scope`, `limit` e `attemptedAmount`) |
 | `422` | `Insufficient funds` | Saldo menor que o valor do saque ou da transferência (inclui `balance` e `requestedAmount`) |
 | `422` | `Invalid transfer` | `fromAccountId` igual a `toAccountId` ou busca pela própria chave em `GET /accounts/lookup` |
 
@@ -407,8 +412,8 @@ por arquivo, com contexto, decisão e trade-offs:
 - **Consistência:** lock otimista (`@Version`) nas contas (ADR 0001), saldo
   direto na conta (ADR 0003) com ledger de partidas dobradas imutável e
   conciliação (ADR 0018), idempotência por chave nos POSTs que movimentam
-  dinheiro (ADR 0006), limites de transferência e status `ACTIVE`/`FROZEN`
-  (ADR 0017).
+  dinheiro (ADR 0006), limites de transferência, depósito e saque e status
+  `ACTIVE`/`FROZEN` (ADR 0017).
 - **Banco e mensageria:** SQL Server (ADR 0002), Kafka para notificações com
   outbox transacional (ADR 0004), consumidor idempotente com retry e DLT
   (Etapa 11) e correlation ID ponta a ponta (ADR 0016).

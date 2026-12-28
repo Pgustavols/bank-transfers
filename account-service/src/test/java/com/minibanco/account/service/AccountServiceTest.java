@@ -7,6 +7,7 @@ import com.minibanco.account.cache.AccountCache;
 import com.minibanco.account.domain.Account;
 import com.minibanco.account.domain.AccountMovement;
 import com.minibanco.account.domain.AccountStatus;
+import com.minibanco.account.domain.MovementType;
 import com.minibanco.account.exception.AccountForbiddenException;
 import com.minibanco.account.exception.AccountFrozenException;
 import com.minibanco.account.exception.AccountNotFoundException;
@@ -14,6 +15,7 @@ import com.minibanco.account.exception.InsufficientFundsException;
 import com.minibanco.account.exception.InvalidMovementQueryException;
 import com.minibanco.account.exception.InvalidTransferException;
 import com.minibanco.account.exception.InvalidTransferKeyException;
+import com.minibanco.account.exception.OperationLimitExceededException;
 import com.minibanco.account.exception.RecipientNotFoundException;
 import com.minibanco.account.repository.AccountMovementRepository;
 import com.minibanco.account.repository.AccountRepository;
@@ -40,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -67,6 +70,9 @@ class AccountServiceTest {
 
     @Mock
     private LedgerService ledgerService;
+
+    @Mock
+    private CashLimits cashLimits;
 
     @InjectMocks
     private AccountService accountService;
@@ -158,6 +164,108 @@ class AccountServiceTest {
         assertEquals(0, new BigDecimal("100.00").compareTo(response.balance()));
         verify(accountMovementRepository).save(any(AccountMovement.class));
         verify(accountCache).evict(1L);
+    }
+
+    @Test
+    void shouldRejectDepositByPerOperationLimitBeforeQueryingDailyTotal() {
+        runIdempotentOperation();
+        Account account = new Account("Paulo Gustavo", OWNER);
+        org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+        doThrow(new OperationLimitExceededException("DEPOSIT", "per_operation",
+                new BigDecimal("50000.00"), new BigDecimal("50000.01")))
+                .when(cashLimits).checkDepositPerOperation(new BigDecimal("50000.01"));
+
+        assertThrows(OperationLimitExceededException.class,
+                () -> accountService.deposit(1L, new BigDecimal("50000.01"), "deposit-limit"));
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(account.getBalance()));
+        verify(accountMovementRepository, never()).sumAmountByAccountAndTypeBetween(any(), any(), any(), any());
+        verify(accountMovementRepository, never()).save(any(AccountMovement.class));
+        verify(accountCache, never()).evict(1L);
+    }
+
+    @Test
+    void shouldRejectDepositByDailyLimitBeforeCrediting() {
+        runIdempotentOperation();
+        Account account = new Account("Paulo Gustavo", OWNER);
+        org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
+        Instant dayStart = Instant.parse("2026-12-28T03:00:00Z");
+        Instant dayEnd = Instant.parse("2026-12-29T03:00:00Z");
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+        when(cashLimits.dayStart()).thenReturn(dayStart);
+        when(cashLimits.dayEnd()).thenReturn(dayEnd);
+        when(accountMovementRepository.sumAmountByAccountAndTypeBetween(
+                1L, MovementType.DEPOSIT, dayStart, dayEnd))
+                .thenReturn(new BigDecimal("98000.00"));
+        doThrow(new OperationLimitExceededException("DEPOSIT", "daily",
+                new BigDecimal("100000.00"), new BigDecimal("101000.00")))
+                .when(cashLimits).checkDepositDaily(
+                        new BigDecimal("98000.00"), new BigDecimal("3000.00"));
+
+        assertThrows(OperationLimitExceededException.class,
+                () -> accountService.deposit(1L, new BigDecimal("3000.00"), "deposit-daily-limit"));
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(account.getBalance()));
+        verify(cashLimits).checkDepositPerOperation(new BigDecimal("3000.00"));
+        verify(cashLimits).checkDepositDaily(
+                new BigDecimal("98000.00"), new BigDecimal("3000.00"));
+        verify(accountMovementRepository, never()).save(any(AccountMovement.class));
+        verify(accountCache, never()).evict(1L);
+    }
+
+    @Test
+    void shouldRejectWithdrawByPerOperationLimitBeforeQueryingDailyTotal() {
+        runIdempotentOperation();
+        Account account = new Account("Paulo Gustavo", OWNER);
+        org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
+        account.credit(new BigDecimal("10000.00"));
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+        doThrow(new OperationLimitExceededException("WITHDRAWAL", "per_operation",
+                new BigDecimal("5000.00"), new BigDecimal("5000.01")))
+                .when(cashLimits).checkWithdrawalPerOperation(new BigDecimal("5000.01"));
+
+        assertThrows(OperationLimitExceededException.class,
+                () -> accountService.withdraw(1L, new BigDecimal("5000.01"), "withdraw-limit"));
+
+        assertEquals(0, new BigDecimal("10000.00").compareTo(account.getBalance()));
+        verify(accountMovementRepository, never()).sumAmountByAccountAndTypeBetween(any(), any(), any(), any());
+        verify(cashLimits, never()).checkWithdrawalDaily(any(), any());
+        verify(accountMovementRepository, never()).save(any(AccountMovement.class));
+        verify(accountCache, never()).evict(1L);
+    }
+
+    @Test
+    void shouldRejectWithdrawByDailyLimitBeforeDebiting() {
+        runIdempotentOperation();
+        Account account = new Account("Paulo Gustavo", OWNER);
+        org.springframework.test.util.ReflectionTestUtils.setField(account, "id", 1L);
+        account.credit(new BigDecimal("10000.00"));
+        Instant dayStart = Instant.parse("2026-12-28T03:00:00Z");
+        Instant dayEnd = Instant.parse("2026-12-29T03:00:00Z");
+        when(currentUser.subject()).thenReturn(OWNER);
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+        when(cashLimits.dayStart()).thenReturn(dayStart);
+        when(cashLimits.dayEnd()).thenReturn(dayEnd);
+        when(accountMovementRepository.sumAmountByAccountAndTypeBetween(
+                1L, MovementType.WITHDRAWAL, dayStart, dayEnd))
+                .thenReturn(new BigDecimal("9000.00"));
+        doThrow(new OperationLimitExceededException("WITHDRAWAL", "daily",
+                new BigDecimal("10000.00"), new BigDecimal("11000.00")))
+                .when(cashLimits).checkWithdrawalDaily(
+                        new BigDecimal("9000.00"), new BigDecimal("2000.00"));
+
+        assertThrows(OperationLimitExceededException.class,
+                () -> accountService.withdraw(1L, new BigDecimal("2000.00"), "withdraw-daily-limit"));
+
+        assertEquals(0, new BigDecimal("10000.00").compareTo(account.getBalance()));
+        verify(cashLimits).checkWithdrawalDaily(
+                new BigDecimal("9000.00"), new BigDecimal("2000.00"));
+        verify(accountMovementRepository, never()).save(any(AccountMovement.class));
+        verify(accountCache, never()).evict(1L);
     }
 
     @Test
@@ -393,6 +501,9 @@ class AccountServiceTest {
         assertThrows(AccountFrozenException.class,
                 () -> accountService.withdraw(1L, new BigDecimal("10.00"), "withdraw-frozen"));
         assertEquals(0, new BigDecimal("100.00").compareTo(account.getBalance()));
+        // Conta congelada tem precedencia sobre limites e saldo.
+        verify(cashLimits, never()).checkWithdrawalPerOperation(any());
+        verify(cashLimits, never()).checkWithdrawalDaily(any(), any());
         verify(accountMovementRepository, never()).save(any(AccountMovement.class));
     }
 
