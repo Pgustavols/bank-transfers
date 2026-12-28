@@ -60,31 +60,11 @@ body {
   gap: 10px;
 }
 
-.nexo-logo-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: #fff;
-  color: var(--nexo-blue);
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: -.08em;
-  line-height: 1;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
-}
-
-.nexo-brand-name {
-  color: #fff;
-  font-size: 1.45rem;
-  font-weight: 800;
-  letter-spacing: -.05em;
-  line-height: 1;
-}
-
-.nexo-brand-dot {
-  color: #fff;
+.nexo-logo {
+  display: block;
+  height: 44px;
+  width: auto;
+  filter: drop-shadow(0 2px 8px rgb(0 0 0 / 18%));
 }
 
 .nexo-hero-copy {
